@@ -62,6 +62,51 @@ describe('ProfileStore', () => {
     }
   });
 
+  it('migrates the single warm-up window and persists account opt-outs independently', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-mgr-warmup-store-'));
+    const file = path.join(dir, 'profiles.json');
+    try {
+      fs.writeFileSync(file, JSON.stringify({ settings: { warmupSchedule: 'weekly' } }));
+      const store = new ProfileStore(file);
+      expect(store.getSettings().warmupSchedule).toEqual({ 'five-hour': false, weekly: true });
+      store.updateSettings({ warmupSchedule: { 'five-hour': true, weekly: true } });
+      const account = store.upsertAccount({ nickname: 'Sample account', color: '#123456',
+        isolationMode: 'isolated', preferredAuthMode: 'terminal-login' });
+      store.setAccountDisabled(account.id, true);
+      expect(new ProfileStore(file).getAccount(account.id)?.disabled).toBe(true);
+      store.setAccountDisabled(account.id, false);
+      const reloaded = new ProfileStore(file);
+      expect(reloaded.getAccount(account.id)?.disabled).toBeUndefined();
+      expect(reloaded.getSettings().warmupSchedule).toEqual({ 'five-hour': true, weekly: true });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('persists opt-in quota settings, manual plan and confirmed restrictions', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-mgr-quota-store-'));
+    const file = path.join(dir, 'profiles.json');
+    try {
+      let store = new ProfileStore(file);
+      expect(store.getSettings().quotaRefreshMinutes).toBe(0);
+      const account = store.upsertAccount({
+        nickname: 'Test profile', color: '#10b981', isolationMode: 'isolated',
+        preferredAuthMode: 'terminal-login', plan: 'ultra',
+      });
+      store.updateSettings({ quotaRefreshMinutes: 30 });
+      store.markQuotaRestriction(account.id, true);
+      store = new ProfileStore(file);
+      expect(store.getSettings().quotaRefreshMinutes).toBe(30);
+      expect(store.getAccount(account.id)).toMatchObject({ plan: 'ultra', quotaRestricted: true });
+      store.updateSettings({ quotaRefreshMinutes: 1 });
+      expect(store.getSettings().quotaRefreshMinutes).toBe(0);
+      store.markQuotaRestriction(account.id, false);
+      expect(new ProfileStore(file).getAccount(account.id)?.quotaRestricted).toBeUndefined();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('generates sequential account defaults, reuses gaps, and defaults to auto language', () => {
     const defaults = createDefaultSettings();
     expect(defaults.defaultAuthMode).toBe('terminal-login');

@@ -13,9 +13,11 @@ export interface AccountManagerApi {
   platform: NodeJS.Platform;
   getState: () => Promise<AppStateSnapshot>;
   refreshAll: () => Promise<AppStateSnapshot>;
+  refreshQuotas: (accountId?: string) => Promise<AppStateSnapshot>;
   probeAccount: (accountId: string) => Promise<AppStateSnapshot>;
   saveAccount: (input: AccountSaveInput) => Promise<AppStateSnapshot & { savedAccountId?: string }>;
   quickAddAccount: (options?: { restartAfterLogin?: boolean; authMode?: AuthMode }) => Promise<void>;
+  setAccountDisabled: (id: string, disabled: boolean) => Promise<AppStateSnapshot>;
   deleteAccount: (id: string, removeProfileDir?: boolean) => Promise<AppStateSnapshot>;
   startLogin: (input: LoginStartInput) => Promise<void>;
   startSwitchAndRestart: (input: SwitchStartInput) => Promise<void>;
@@ -30,6 +32,7 @@ export interface AccountManagerApi {
   updateSettings: (partial: Partial<AppSettings>) => Promise<AppStateSnapshot>;
   openProfileInFinder: (accountId?: string) => Promise<void>;
   clearAuditLog: () => Promise<AppStateSnapshot>;
+  warmUp: (accountId?: string) => Promise<AppStateSnapshot>;
   openExternalUrl: (url: string) => Promise<void>;
   copyText: (text: string) => Promise<void>;
   onStateChanged: (callback: (snapshot: AppStateSnapshot) => void) => () => void;
@@ -39,9 +42,11 @@ const api: AccountManagerApi = {
   platform: process.platform,
   getState: () => ipcRenderer.invoke('state:get'),
   refreshAll: () => ipcRenderer.invoke('acp:refreshAll'),
+  refreshQuotas: (accountId) => ipcRenderer.invoke('quota:refresh', accountId),
   probeAccount: (accountId) => ipcRenderer.invoke('acp:probeAccount', accountId),
   saveAccount: (input) => ipcRenderer.invoke('account:save', input),
   quickAddAccount: (options) => ipcRenderer.invoke('account:quickAdd', options),
+  setAccountDisabled: (id, disabled) => ipcRenderer.invoke('account:setDisabled', id, disabled),
   deleteAccount: (id, removeProfileDir) =>
     ipcRenderer.invoke('account:delete', id, removeProfileDir),
   startLogin: (input) => ipcRenderer.invoke('acp:loginStart', input),
@@ -57,6 +62,7 @@ const api: AccountManagerApi = {
   updateSettings: (partial) => ipcRenderer.invoke('settings:update', partial),
   openProfileInFinder: (accountId) => ipcRenderer.invoke('shell:openProfileFolder', accountId),
   clearAuditLog: () => ipcRenderer.invoke('audit:clear'),
+  warmUp: (accountId) => ipcRenderer.invoke('warmup:run', accountId),
   openExternalUrl: (url) => ipcRenderer.invoke('shell:openExternal', url),
   copyText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
   onStateChanged: (callback) => {

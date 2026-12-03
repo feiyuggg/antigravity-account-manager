@@ -7,20 +7,25 @@ import {
   KeyRound,
   Loader2,
   LogOut,
+  Ban,
   Power,
-  RefreshCw,
   Shield,
   Terminal,
   Trash2,
+  Zap,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { getMessages } from '../../shared/i18n';
+import { getWarmupMessages } from '../warmupMessages';
 import type {
   AccountProfile,
   AuthMode,
   ProfileSessionStatus,
   ResolvedLanguage,
+  WarmupStatus,
 } from '../../shared/types';
+import { getQuotaMessages } from '../quotaMessages';
+import { AccountQuotas } from './AccountQuotas';
 
 interface AccountCardProps {
   lang: ResolvedLanguage;
@@ -28,16 +33,20 @@ interface AccountCardProps {
   isActive: boolean;
   isActuallyRunning?: boolean;
   session?: ProfileSessionStatus;
+  quota: Omit<ComponentProps<typeof AccountQuotas>, 'lang' | 'nickname'>;
   isBusy: boolean;
   isWorkflowBusy?: boolean;
   isDeleting?: boolean;
   onSwitchAndRestart: (account: AccountProfile) => void;
   onStartLogin: (account: AccountProfile, mode: AuthMode) => void;
-  onProbe: (account: AccountProfile) => void;
   onLogout: (account: AccountProfile) => void;
   onOpenFolder: (account: AccountProfile) => void;
   onEdit: (account: AccountProfile) => void;
   onDelete: (account: AccountProfile) => void;
+  warmup?: WarmupStatus;
+  warmupBusy: boolean;
+  onWarmup: () => void;
+  onSetDisabled: () => void;
 }
 
 function formatDateTime(iso: string | undefined, lang: ResolvedLanguage, neverLabel: string): string {
@@ -58,23 +67,29 @@ export function AccountCard({
   isActive,
   isActuallyRunning,
   session,
+  quota,
   isBusy,
   isWorkflowBusy,
   isDeleting,
   onSwitchAndRestart,
   onStartLogin,
-  onProbe,
   onLogout,
   onOpenFolder,
   onEdit,
   onDelete,
+  warmup,
+  warmupBusy,
+  onWarmup,
+  onSetDisabled,
 }: AccountCardProps) {
   const [envOpen, setEnvOpen] = useState(false);
   const c = getMessages(lang).card;
+  const q = getQuotaMessages(lang);
   const disableModify = Boolean(isDeleting || (isWorkflowBusy ?? isBusy));
 
-  const isAuthenticated = session?.authenticated === true;
-  const authLabel = !session
+  const w = getWarmupMessages(lang);
+  const isAuthenticated = !account.disabled && session?.authenticated === true;
+  const authLabel = account.disabled ? w.accountDisabled : !session
     ? c.statusUnknown
     : session.error
       ? c.statusError
@@ -82,7 +97,7 @@ export function AccountCard({
         ? c.statusReady
         : c.statusPending;
 
-  const authChipClass = !session
+  const authChipClass = account.disabled ? 'warn' : !session
     ? ''
     : session.error
       ? 'warn'
@@ -134,6 +149,7 @@ export function AccountCard({
               ? c.authBusiness
               : c.authPersonal}
         </span>
+        <span className="chip">{q.plans[account.plan ?? 'unknown']}</span>
       </div>
 
       {account.note && <div className="account-note">{account.note}</div>}
@@ -163,6 +179,8 @@ export function AccountCard({
           {formatDateTime(account.lastSwitchedAt, lang, c.never)}
         </span>
       </div>
+
+      <AccountQuotas lang={lang} nickname={account.nickname} {...quota} />
 
       {session?.envPreview && (
         <div>
@@ -204,7 +222,7 @@ export function AccountCard({
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            disabled={isBusy}
+            disabled={isBusy || account.disabled}
             onClick={() => onSwitchAndRestart(account)}
             title={isAuthenticated ? c.switchTitleReady : c.switchTitlePending}
           >
@@ -212,28 +230,30 @@ export function AccountCard({
             {isAuthenticated ? c.switchAndRestart : c.loginAndLaunch}
           </button>
 
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={isBusy}
-            onClick={() => onStartLogin(account, account.preferredAuthMode)}
-            title={c.preloginTitle}
-          >
-            <KeyRound size={12} />
-            {isAuthenticated ? c.reauthorize : c.prelogin}
-          </button>
+          <div className="reauth-warmup-actions">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={isBusy || account.disabled}
+              onClick={() => onStartLogin(account, account.preferredAuthMode)}
+              title={c.preloginTitle}
+            >
+              <KeyRound size={12} />
+              {isAuthenticated ? c.reauthorize : c.prelogin}
+            </button>
+            <button type="button" className="btn icon-btn warmup-icon" title={w.action}
+              aria-label={w.action} data-warmup-state={warmup?.state}
+              disabled={isBusy || warmupBusy || !isAuthenticated || quota.status?.error === 'restricted' || warmup?.state === 'restricted'}
+              onClick={onWarmup}>
+              {warmup?.state === 'running'
+                ? <Loader2 className="spin" size={13} aria-hidden="true" />
+                : <Zap size={13} aria-hidden="true" />}
+            </button>
+            <span className="warmup-sr-only" role="status">{warmup ? w[warmup.state] : ''}</span>
+          </div>
         </div>
 
         <div className="action-group">
-          <button
-            type="button"
-            className="btn icon-btn"
-            disabled={isBusy}
-            onClick={() => onProbe(account)}
-            title={c.probeTitle}
-          >
-            <RefreshCw size={13} />
-          </button>
           {isAuthenticated && (
             <button
               type="button"
@@ -253,6 +273,13 @@ export function AccountCard({
             title={c.editTitle}
           >
             <Edit3 size={13} />
+          </button>
+          <button type="button" className="btn icon-btn"
+            disabled={disableModify}
+            title={account.disabled ? w.enableAccount : w.disableAccount}
+            aria-label={account.disabled ? w.enableAccount : w.disableAccount}
+            onClick={onSetDisabled}>
+            {account.disabled ? <Power size={13} aria-hidden="true" /> : <Ban size={13} aria-hidden="true" />}
           </button>
           <button
             type="button"

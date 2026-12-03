@@ -31,13 +31,16 @@ import type {
   PostRestartCommandItem,
   PostRestartHooksResult,
   ProfileSessionStatus,
+  QuotaStatus,
   ResolvedLanguage,
   RuntimeInfo,
   SwitchStartInput,
   UpdateState,
   WorkflowState,
+  WarmupStatus,
 } from '../shared/types';
-import { getAgyVersion, resolveAgyBinary } from './acp/binary';
+import { buildBaseEnv, getAgyVersion, resolveAgyBinary } from './acp/binary';
+import { isServiceRestriction, quotaBaseEnv, QuotaReadError, readAccountQuotas } from './quota';
 import { AcpClient, TerminalLoginSession } from './acp/client';
 import {
   extractPreservedLaunchArgs,
@@ -61,6 +64,8 @@ import {
   stageAndRemoveIsolatedProfileDirAsync,
   syncProfileConfigToHost,
 } from './envIsolation';
+import * as agyBinary from './acp/binary';
+import { WarmupSchedule } from './warmupSchedule';
 import { generateNextAccountDefaults, ProfileStore } from './store';
 import { formatTrayMenuAccountLabel, formatTraySlotBadge } from './trayLabel';
 import {
@@ -77,6 +82,10 @@ let store: ProfileStore;
 let runtimeInfo: RuntimeInfo | null = null;
 let appStatus: AntigravityAppStatus | null = null;
 let sessionStatuses: Record<string, ProfileSessionStatus> = {};
+const quotaStatuses = new Map<string, QuotaStatus>();
+let quotaRefreshRunning = false;
+let quotaTimer: ReturnType<typeof setInterval> | undefined;
+let quitting = false;
 let auditLog: AuditEntry[] = [];
 let isRefreshing = false;
 
@@ -85,6 +94,13 @@ let workflowState: WorkflowState = {
   phase: 'idle',
   message: '',
 };
+const warmupStatuses = new Map<string, WarmupStatus>();
+let isWarmingUp = false;
+const warmupSchedule = new WarmupSchedule();
+let warmupScheduleTimer: ReturnType<typeof setInterval> | undefined;
+let warmupScheduleRevision = 0;
+let warmupScheduleKey = '';
+let isReadingWarmupSchedule = false;
 let updateState: UpdateState = {
   phase: 'idle',
   currentVersion: '1.0.2',
@@ -284,12 +300,22 @@ function getSnapshotState(): AppStateSnapshot {
     runtimeInfo,
     appStatus,
     sessionStatuses: { ...sessionStatuses },
+    isRefreshingQuotas: quotaRefreshRunning,
+    quotaStatuses: Object.fromEntries(data.accounts.flatMap((account) => {
+      const status = quotaStatuses.get(account.id);
+      if (account.quotaRestricted) {
+        return [[account.id, { entries: [], ...status, error: 'restricted' } as QuotaStatus]];
+      }
+      return status ? [[account.id, status]] : [];
+    })),
     auditLog: [...auditLog],
     workflowState: { ...workflowState },
     updateState: { ...updateState },
     isRefreshing,
     resolvedLanguage,
     systemLocale,
+    warmupStatuses: Object.fromEntries(warmupStatuses),
+    isWarmingUp,
   };
 }
 
@@ -331,6 +357,101 @@ function isWorkflowRunning(): boolean {
   );
 }
 
+const accountRequests = new Map<string, Set<() => void>>();
+
+function accountCanRun(id: string): boolean {
+  const account = store.getAccount(id);
+  return Boolean(account && !account.disabled);
+}
+
+function trackAccountRequest(id: string, cancel: () => void): () => void {
+  const pending = accountRequests.get(id) ?? new Set();
+  pending.add(cancel);
+  accountRequests.set(id, pending);
+  return () => {
+    pending.delete(cancel);
+    if (!pending.size && accountRequests.get(id) === pending) accountRequests.delete(id);
+  };
+}
+
+async function readProfileQuotas(accountId: string, executable: string, env: NodeJS.ProcessEnv) {
+  if (!accountCanRun(accountId)) throw new QuotaReadError('unavailable');
+  const controller = new AbortController();
+  const detach = trackAccountRequest(accountId, () => controller.abort());
+  try {
+    return await readAccountQuotas(executable, env, getProbeCwd(), controller.signal);
+  } finally {
+    detach();
+  }
+}
+
+async function refreshQuotas(accountId?: string): Promise<AppStateSnapshot> {
+  if (quitting || quotaRefreshRunning || isWarmingUp || isWorkflowRunning() || isRefreshing) return getSnapshotState();
+  const settings = store.getSettings();
+  const accounts = store.listAccounts().filter((account) =>
+    !account.disabled && (accountId === undefined ? !account.quotaRestricted : account.id === accountId) &&
+    sessionStatuses[account.id]?.authenticated === true,
+  );
+  if (!accounts.length) return getSnapshotState();
+
+  quotaRefreshRunning = true;
+  broadcastState();
+  try {
+    const agyPath = resolveAgyBinary(settings.agyPathOverride);
+    // Query one account at a time and never retry a failed report on another profile.
+    for (const account of accounts) {
+      if (quitting || isWorkflowRunning() || isRefreshing ||
+          store.getSettings().profilesRootDir !== settings.profilesRootDir) break;
+      const session = sessionStatuses[account.id];
+      if (!session?.authenticated || !accountCanRun(account.id)) continue;
+      const stillCurrent = () => !quitting && !isWorkflowRunning() &&
+        accountCanRun(account.id) && sessionStatuses[account.id] === session &&
+        store.getSettings().profilesRootDir === settings.profilesRootDir;
+      const startedAt = Date.now();
+      const audit = (status: 'ok' | 'error', detail: string) => recordAudit({
+        id: crypto.randomUUID(), timestamp: new Date().toISOString(), source: 'CLI_QUOTA',
+        operation: `Read model quotas (${account.nickname})`, status, detail,
+        durationMs: Date.now() - startedAt,
+      });
+      try {
+        const built = buildProfileEnv(account, {
+          profilesRootDir: settings.profilesRootDir,
+          baseEnv: quotaBaseEnv(buildBaseEnv()),
+        });
+        if (!agyPath || session.profileHome !== built.profileHome) throw new QuotaReadError('unavailable');
+        const entries = await readProfileQuotas(account.id, agyPath, built.env);
+        if (stillCurrent()) {
+          store.markQuotaRestriction(account.id, false);
+          quotaStatuses.set(account.id, { entries, updatedAt: new Date().toISOString() });
+          audit('ok', `${entries.length} quota windows`);
+        }
+      } catch (error) {
+        if (stillCurrent()) {
+          const previous = quotaStatuses.get(account.id);
+          const restricted = error instanceof QuotaReadError && error.kind === 'restricted';
+          if (restricted) store.markQuotaRestriction(account.id, true);
+          quotaStatuses.set(account.id, { entries: [], ...previous, error: restricted ? 'restricted' : 'unavailable' });
+          audit('error', restricted ? 'Antigravity reported a service restriction' : 'No valid quota report');
+        }
+      }
+      scheduleBroadcastState();
+    }
+  } finally {
+    quotaRefreshRunning = false;
+    broadcastState();
+  }
+  return getSnapshotState();
+}
+
+function scheduleQuotaRefresh(): void {
+  clearInterval(quotaTimer);
+  quotaTimer = undefined;
+  const minutes = store.getSettings().quotaRefreshMinutes;
+  if (minutes > 0) {
+    quotaTimer = setInterval(() => { void refreshQuotas().catch(() => undefined); }, minutes * 60_000);
+  }
+}
+
 function enrichAppStatusWithAccount(status: AntigravityAppStatus): AntigravityAppStatus {
   if (!status.running || !status.runningProfileHome) {
     return { ...status, runningAccountId: null };
@@ -369,8 +490,12 @@ function updateTray(): void {
       id: a.id,
       nickname: a.nickname,
       emailHint: a.emailHint ?? '',
+      disabled: a.disabled === true,
       auth: sessionStatuses[a.id]?.authenticated === true,
     })),
+    quotaRefreshRunning,
+    isWarmingUp,
+    restrictedAccounts: data.accounts.filter((account) => account.quotaRestricted || warmupStatuses.get(account.id)?.state === 'restricted').map((account) => account.id),
     running: Boolean(appStatus?.running),
     isRefreshing,
     workflowBusy: isWorkflowRunning(),
@@ -427,10 +552,12 @@ function updateTray(): void {
     { type: 'separator' },
   ];
 
-  if (data.accounts.length > 0) {
+  const switchable = data.accounts.map((account, idx) => ({ account, idx }))
+    .filter(({ account }) => !account.disabled);
+  if (switchable.length > 0) {
     menuItems.push({
       label: trayMsgs.switchAccount,
-      submenu: data.accounts.map((acc, idx) => {
+      submenu: switchable.map(({ account: acc, idx }) => {
         const status = sessionStatuses[acc.id];
         const readyTag = status?.authenticated ? '✓' : '○';
         return {
@@ -450,6 +577,8 @@ function updateTray(): void {
     });
   }
 
+  const quotaAccounts = data.accounts.filter((account) => !account.disabled && !account.quotaRestricted && sessionStatuses[account.id]?.authenticated === true);
+  const canRunFromTray = !isRefreshing && !quotaRefreshRunning && !isWarmingUp && !isWorkflowRunning();
   menuItems.push(
     {
       label: trayMsgs.addAccount,
@@ -460,8 +589,18 @@ function updateTray(): void {
       },
     },
     {
+      label: quotaRefreshRunning ? trayMsgs.refreshingQuotas : trayMsgs.refreshQuotas,
+      enabled: canRunFromTray && quotaAccounts.length > 0,
+      click: () => { void refreshQuotas().catch(() => undefined); },
+    },
+    {
+      label: isWarmingUp ? trayMsgs.warmingUp : trayMsgs.warmUpAll,
+      enabled: canRunFromTray && quotaAccounts.some(isWarmupEligible),
+      click: () => { void runWarmups().catch(() => undefined); },
+    },
+    {
       label: isRefreshing ? trayMsgs.refreshing : trayMsgs.refresh,
-      enabled: !isRefreshing && !isWorkflowRunning(),
+      enabled: canRunFromTray,
       click: () => {
         void refreshAll();
       },
@@ -556,7 +695,7 @@ async function probeAccountInternal(
   settings: AppSettings,
   options?: { builtEnv?: BuiltProfileEnv },
 ): Promise<ProfileSessionStatus> {
-  if (!store.getAccount(account.id)) {
+  if (!accountCanRun(account.id)) {
     const fallbackBuilt = buildProfileEnv(account, { profilesRootDir: settings.profilesRootDir });
     return {
       accountId: account.id,
@@ -582,18 +721,24 @@ async function probeAccountInternal(
         })
       : buildProfileEnv(account, { profilesRootDir: settings.profilesRootDir }));
 
+  if (!accountCanRun(account.id)) {
+    return { accountId: account.id, authenticated: false, supportsLogout: false,
+      checkedAt: new Date().toISOString(), profileHome: built.profileHome, envPreview: built.envPreview };
+  }
+
   const client = new AcpClient({
     agyPath,
     env: built.env,
     onAudit: recordAudit,
   });
 
+  const detachProbe = trackAccountRequest(account.id, () => { void client.close(); });
   try {
     const initRes = await client.initialize();
     const probe = await client.probeAuthStatus(getProbeCwd());
 
     // Account may have been deleted while ACP subprocess was running
-    if (!store.getAccount(account.id)) {
+    if (!accountCanRun(account.id)) {
       return {
         accountId: account.id,
         authenticated: false,
@@ -627,12 +772,13 @@ async function probeAccountInternal(
       profileHome: built.profileHome,
       envPreview: built.envPreview,
     };
-    if (store.getAccount(account.id)) {
+    if (accountCanRun(account.id)) {
       sessionStatuses[account.id] = status;
     }
     return status;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (accountCanRun(account.id) && isServiceRestriction(msg)) store.markQuotaRestriction(account.id, true);
     const status: ProfileSessionStatus = {
       accountId: account.id,
       authenticated: false,
@@ -642,11 +788,12 @@ async function probeAccountInternal(
       envPreview: built.envPreview,
       error: msg,
     };
-    if (store.getAccount(account.id)) {
+    if (accountCanRun(account.id)) {
       sessionStatuses[account.id] = status;
     }
     return status;
   } finally {
+    detachProbe();
     await client.close();
   }
 }
@@ -680,7 +827,7 @@ async function refreshAll(): Promise<AppStateSnapshot> {
     scheduleBroadcastState();
 
     if (agyPath) {
-      const accounts = store.listAccounts();
+      const accounts = store.listAccounts().filter((account) => !account.disabled);
       await runWithConcurrency(accounts, 3, async (acc) => {
         await probeAccountInternal(acc, agyPath, settings);
         scheduleBroadcastState();
@@ -955,6 +1102,8 @@ async function startLoginFlow(input: LoginStartInput): Promise<void> {
   if (!target) {
     throw new Error(m.accountNotFound);
   }
+
+  if (target.disabled) return;
 
   const settings = store.getSettings();
   const agyPath = resolveAgyBinary(settings.agyPathOverride);
@@ -1237,6 +1386,8 @@ async function startSwitchAndRestart(
     throw new Error(m.accountNotFound);
   }
 
+  if (target.disabled) return;
+
   const settings = store.getSettings();
   const agyPath = resolveAgyBinary(settings.agyPathOverride);
   if (!agyPath) {
@@ -1345,6 +1496,137 @@ async function startSwitchAndRestart(
     activeWorkflowAbort = null;
     activeTerminalSession = null;
   }
+}
+
+function isWarmupEligible(account: AccountProfile): boolean {
+  return !account.disabled && sessionStatuses[account.id]?.authenticated === true &&
+    !isServiceRestriction(sessionStatuses[account.id]?.error ?? '') &&
+    !('quotaRestricted' in account && account.quotaRestricted === true) &&
+    warmupStatuses.get(account.id)?.state !== 'restricted';
+}
+
+async function runWarmups(accountId?: string): Promise<AppStateSnapshot> {
+  if (isWarmingUp || quotaRefreshRunning || isRefreshing || isWorkflowRunning()) return getSnapshotState();
+  const settings = store.getSettings();
+  const agyPath = resolveAgyBinary(settings.agyPathOverride);
+  if (!agyPath) return getSnapshotState();
+  const accounts = store.listAccounts().filter((account) =>
+    (accountId === undefined || account.id === accountId) && isWarmupEligible(account),
+  );
+  if (!accounts.length) return getSnapshotState();
+  isWarmingUp = true;
+  broadcastState();
+  try {
+    for (const account of accounts) {
+      if (isWorkflowRunning() || isRefreshing || store.getSettings().profilesRootDir !== settings.profilesRootDir) break;
+      const current = store.getAccount(account.id);
+      if (!current || !isWarmupEligible(current)) continue;
+      const snapshot = sessionStatuses[account.id];
+      const baseEnv = quotaBaseEnv(agyBinary.buildBaseEnv());
+      const built = buildProfileEnv(account, { profilesRootDir: settings.profilesRootDir, baseEnv });
+      if (built.profileHome !== snapshot.profileHome) continue;
+      const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'antigravity-warmup-'));
+      const client = new AcpClient({
+        agyPath,
+        env: built.env,
+        args: ['acp', '--include-default-customizations=false'],
+      });
+      const now = new Date().toISOString();
+      warmupStatuses.set(account.id, { state: 'running', checkedAt: now });
+      scheduleBroadcastState();
+      const detachWarmup = trackAccountRequest(account.id, () => { void client.close(); });
+      let state: WarmupStatus['state'] = 'failed';
+      try {
+        await client.initialize();
+        await client.warmUp(cwd);
+        state = 'ready';
+      } catch (error) {
+        if (isServiceRestriction(error instanceof Error ? error.message : String(error))) state = 'restricted';
+      } finally {
+        detachWarmup();
+        await client.close();
+        fs.rmSync(cwd, { force: true, recursive: true });
+      }
+      if (accountCanRun(account.id) && sessionStatuses[account.id] === snapshot) {
+        if (state === 'restricted') store.markQuotaRestriction(account.id, true);
+        warmupStatuses.set(account.id, { state, checkedAt: new Date().toISOString() });
+        recordAudit({ id: crypto.randomUUID(), timestamp: now, source: 'ACP_RPC',
+          operation: `Warm up (${account.nickname})`, status: state === 'ready' ? 'ok' : 'error', detail: state });
+      } else if (warmupStatuses.get(account.id)?.checkedAt === now) {
+        warmupStatuses.delete(account.id);
+      }
+      // Stop an explicit batch after a service rejection or indeterminate result.
+      if (state !== 'ready') break;
+    }
+  } finally {
+    isWarmingUp = false;
+    broadcastState();
+  }
+  return getSnapshotState();
+}
+
+async function tickWarmupSchedule(): Promise<void> {
+  if (isReadingWarmupSchedule || quotaRefreshRunning || isWarmingUp || isRefreshing || isWorkflowRunning()) return;
+  const settings = store.getSettings();
+  const mode = settings.warmupSchedule;
+  const executable = resolveAgyBinary(settings.agyPathOverride);
+  if ((!mode['five-hour'] && !mode.weekly) || !executable) return;
+  const revision = warmupScheduleRevision;
+  isReadingWarmupSchedule = true;
+  try {
+    for (const account of store.listAccounts()) {
+      if (revision !== warmupScheduleRevision || isWorkflowRunning() || isRefreshing || isWarmingUp) break;
+      if (!isWarmupEligible(account)) {
+        warmupSchedule.remove(account.id);
+        continue;
+      }
+      const session = sessionStatuses[account.id];
+      const identity = session.detectedEmail?.trim().toLowerCase() || session.checkedAt;
+      const action = warmupSchedule.action(account.id, identity, Date.now());
+      if (!action) continue;
+      // Consume a due timer before starting a turn. A failed turn is never retried for that reset.
+      warmupSchedule.defer(account.id, identity, Date.now());
+      if (action === 'warmup') {
+        await runWarmups(account.id);
+        if (warmupStatuses.get(account.id)?.state !== 'ready') break;
+        continue;
+      }
+      const built = buildProfileEnv(account, {
+        profilesRootDir: settings.profilesRootDir,
+        baseEnv: quotaBaseEnv(agyBinary.buildBaseEnv()),
+      });
+      if (built.profileHome !== session.profileHome) continue;
+      const stillCurrent = () => revision === warmupScheduleRevision &&
+        sessionStatuses[account.id] === session && accountCanRun(account.id);
+      try {
+        const entries = await readProfileQuotas(account.id, executable, built.env);
+        if (stillCurrent()) warmupSchedule.observe(account.id, identity, entries, mode, Date.now());
+      } catch (error) {
+        if (stillCurrent() && error instanceof QuotaReadError && error.kind === 'restricted') {
+          store.markQuotaRestriction(account.id, true);
+          warmupStatuses.set(account.id, { state: 'restricted', checkedAt: new Date().toISOString() });
+          broadcastState();
+        }
+      }
+    }
+  } finally {
+    isReadingWarmupSchedule = false;
+  }
+}
+
+function configureWarmupSchedule(): void {
+  const settings = store.getSettings();
+  const key = JSON.stringify([settings.warmupSchedule, settings.profilesRootDir, settings.agyPathOverride]);
+  if (key === warmupScheduleKey) return;
+  warmupScheduleKey = key;
+  warmupScheduleRevision++;
+  clearInterval(warmupScheduleTimer);
+  warmupScheduleTimer = undefined;
+  warmupSchedule.clear();
+  if (!settings.warmupSchedule['five-hour'] && !settings.warmupSchedule.weekly) return;
+  const tick = () => { void tickWarmupSchedule().catch(() => undefined); };
+  warmupScheduleTimer = setInterval(tick, 30_000);
+  tick();
 }
 
 async function restartActiveApp(): Promise<void> {
@@ -1532,6 +1814,7 @@ async function logoutAccount(accountId: string): Promise<AppStateSnapshot> {
   if (!target) {
     throw new Error(m.accountNotFound);
   }
+  if (!accountCanRun(accountId)) return getSnapshotState();
   const settings = store.getSettings();
   const agyPath = resolveAgyBinary(settings.agyPathOverride);
   if (!agyPath) {
@@ -1683,6 +1966,11 @@ function createMainWindow(): void {
 function registerIpcHandlers(): void {
   ipcMain.handle('state:get', () => getSnapshotState());
 
+  ipcMain.handle('quota:refresh', async (_evt, accountId?: string) => {
+    if (accountId !== undefined && typeof accountId !== 'string') throw new Error('Invalid quota profile');
+    return await refreshQuotas(accountId);
+  });
+
   ipcMain.handle('acp:refreshAll', async () => await refreshAll());
 
   ipcMain.handle('acp:probeAccount', async (_evt, accountId: string) => {
@@ -1741,11 +2029,27 @@ function registerIpcHandlers(): void {
     },
   );
 
+  ipcMain.handle('account:setDisabled', async (_evt, id: string, disabled: boolean) => {
+    if (typeof id !== 'string' || typeof disabled !== 'boolean') throw new Error('Invalid account state');
+    store.setAccountDisabled(id, disabled);
+    if (disabled) {
+      for (const cancel of accountRequests.get(id) ?? []) cancel();
+      delete sessionStatuses[id];
+      warmupSchedule.remove(id);
+    }
+    broadcastState();
+    if (!disabled && accountCanRun(id)) return await probeSingleAccount(id);
+    return getSnapshotState();
+  });
+
   ipcMain.handle('account:delete', async (_evt, id: string, removeProfileDir?: boolean) => {
     const target = store.getAccount(id);
     const settings = store.getSettings();
+    warmupStatuses.delete(id);
+    warmupSchedule.remove(id);
     store.deleteAccount(id);
     delete sessionStatuses[id];
+    quotaStatuses.delete(id);
     if (target && removeProfileDir && target.isolationMode === 'isolated') {
       await stageAndRemoveIsolatedProfileDirAsync(target, settings.profilesRootDir, {
         onAudit: recordAudit,
@@ -1759,6 +2063,11 @@ function registerIpcHandlers(): void {
     void startLoginFlow(input);
   });
 
+  ipcMain.handle('warmup:run', async (_evt, accountId?: string) => {
+    if (accountId !== undefined && typeof accountId !== 'string') throw new Error('Invalid warm-up account');
+    return await runWarmups(accountId);
+  });
+
   ipcMain.handle('app:switchAndRestart', async (_evt, input: SwitchStartInput) => {
     void startSwitchAndRestart(input);
   });
@@ -1769,7 +2078,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('app:syncActiveToRunning', () => {
     const runningId = appStatus?.runningAccountId;
-    if (runningId && store.getAccount(runningId)) {
+    if (runningId && accountCanRun(runningId)) {
       store.setActiveAccount(runningId);
       broadcastState();
     }
@@ -1846,8 +2155,12 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('settings:update', async (_evt, partial: Partial<AppSettings>) => {
+    const previous = store.getSettings();
     const updated = store.updateSettings(partial);
+    if (previous.profilesRootDir !== updated.profilesRootDir) quotaStatuses.clear();
+    if (previous.quotaRefreshMinutes !== updated.quotaRefreshMinutes) scheduleQuotaRefresh();
     applyThemeSetting(updated.theme);
+    configureWarmupSchedule();
     if (
       partial.shareConversationsAndProjects !== undefined ||
       partial.shareGlobalCustomizations !== undefined ||
@@ -1973,7 +2286,7 @@ function startAppLifecycleMonitor(): void {
       ) {
         const activeAccount = store.getAccount(store.getActiveAccountId() ?? '');
         if (
-          activeAccount?.isolationMode === 'isolated' &&
+          activeAccount?.isolationMode === 'isolated' && !activeAccount.disabled &&
           sessionStatuses[activeAccount.id]?.authenticated === true &&
           next.runningProfileHome
         ) {
@@ -2061,9 +2374,11 @@ app.whenReady().then(() => {
   if (process.env.ACP_MANAGER_SMOKE_TEST !== '1') {
     void refreshAll();
     startAppLifecycleMonitor();
+    scheduleQuotaRefresh();
     setTimeout(() => {
       void cleanupStaleProfileTrash(store.getSettings().profilesRootDir, recordAudit);
     }, 3000);
+    configureWarmupSchedule();
   }
 
   app.on('activate', () => {
@@ -2071,9 +2386,19 @@ app.whenReady().then(() => {
   });
 });
 
+app.on('before-quit', () => {
+  quitting = true;
+  clearInterval(quotaTimer);
+});
+
 app.on('window-all-closed', () => {
   // Keep macOS Menu Bar Tray active when window closes
   if (process.platform !== 'darwin') {
     app.quit();
   }
+});
+
+app.on('will-quit', () => {
+  warmupScheduleRevision++;
+  clearInterval(warmupScheduleTimer);
 });

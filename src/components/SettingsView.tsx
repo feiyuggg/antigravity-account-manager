@@ -15,6 +15,9 @@ import type {
   RuntimeInfo,
   UpdateState,
 } from '../../shared/types';
+import { getQuotaMessages, quotaRefreshIntervals } from '../quotaMessages';
+
+import { getWarmupMessages } from '../warmupMessages';
 
 interface SettingsViewProps {
   lang: ResolvedLanguage;
@@ -65,6 +68,7 @@ export function SettingsView({
   onOpenProfilesFolder,
 }: SettingsViewProps) {
   const s = getMessages(lang).settings;
+  const q = getQuotaMessages(lang);
   const detectedSystemLangLabel = getLanguageDisplayLabel(detectLanguageFromLocale(systemLocale));
 
   const [agyInput, setAgyInput] = useState(settings.agyPathOverride);
@@ -88,6 +92,34 @@ export function SettingsView({
   const [savedNotice, setSavedNotice] = useState(false);
   const [hooksRunning, setHooksRunning] = useState(false);
   const [hooksNotice, setHooksNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [savingQuotaInterval, setSavingQuotaInterval] = useState(false);
+  const [quotaIntervalSaveFailed, setQuotaIntervalSaveFailed] = useState(false);
+  const quotaRefreshMinutes = quotaRefreshIntervals.find(
+    (minutes) => minutes === settings.quotaRefreshMinutes,
+  ) ?? 0;
+
+  const handleQuotaIntervalChange = async (minutes: number) => {
+    setSavingQuotaInterval(true);
+    setQuotaIntervalSaveFailed(false);
+    try {
+      await onUpdateSettings({ quotaRefreshMinutes: minutes });
+    } catch {
+      setQuotaIntervalSaveFailed(true);
+    } finally {
+      setSavingQuotaInterval(false);
+    }
+  };
+
+  const warmup = getWarmupMessages(lang);
+  const [savingWarmupSchedule, setSavingWarmupSchedule] = useState(false);
+  const updateWarmupWindow = async (window: keyof AppSettings['warmupSchedule'], checked: boolean) => {
+    setSavingWarmupSchedule(true);
+    try {
+      await onUpdateSettings({ warmupSchedule: { ...settings.warmupSchedule, [window]: checked } });
+    } finally {
+      setSavingWarmupSchedule(false);
+    }
+  };
 
   const handleAddCommand = () => {
     setPostCommands((prev) => [
@@ -163,11 +195,35 @@ export function SettingsView({
       <div className="section-header">
         <div>
           <h2 className="section-title">{s.title}</h2>
-          <div className="section-subtitle">{s.subtitle}</div>
+          <div className="section-subtitle">{q.isolation}</div>
         </div>
       </div>
 
       <div className="settings-list">
+        <div className="card setting-row">
+          <div className="setting-info">
+            <label className="setting-title" htmlFor="quota-refresh-minutes">{q.autoRefresh}</label>
+            <div className="setting-desc" id="quota-refresh-hint">{q.autoRefreshHint}</div>
+            {quotaIntervalSaveFailed && (
+              <div className="quota-error" role="alert">{q.saveIntervalFailed}</div>
+            )}
+          </div>
+          <select
+            id="quota-refresh-minutes"
+            className="select quota-select"
+            aria-describedby="quota-refresh-hint"
+            value={quotaRefreshMinutes}
+            disabled={savingQuotaInterval}
+            onChange={(event) => void handleQuotaIntervalChange(Number(event.currentTarget.value))}
+          >
+            {quotaRefreshIntervals.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes === 0 ? q.disabled : q.everyMinutes(minutes)}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="card setting-row">
           <div className="setting-info">
             <div className="setting-title">{s.agyPathTitle}</div>
@@ -451,6 +507,22 @@ export function SettingsView({
             onChange={(checked) => void onUpdateSettings({ symlinkShellConfig: checked })}
             label={settings.symlinkShellConfig ? s.enabled : s.disabled}
           />
+        </div>
+
+        <div className="card setting-row">
+          <div className="setting-info">
+            <div className="setting-title" id="warmup-schedule-label">{warmup.schedule}</div>
+            <div className="setting-desc" id="warmup-schedule-hint">{warmup.scheduleHint} {warmup.hint}</div>
+          </div>
+          <div className="warmup-window-options" role="group" aria-labelledby="warmup-schedule-label" aria-describedby="warmup-schedule-hint">
+            {(['five-hour', 'weekly'] as const).map((window) => (
+              <label key={window}>
+                <input type="checkbox" checked={settings.warmupSchedule[window]} disabled={savingWarmupSchedule}
+                  onChange={(event) => void updateWarmupWindow(window, event.currentTarget.checked)} />
+                {window === 'weekly' ? warmup.weekly : warmup.fiveHour}
+              </label>
+            ))}
+          </div>
         </div>
 
         <div className="card setting-row">
