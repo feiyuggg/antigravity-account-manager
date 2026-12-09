@@ -121,7 +121,7 @@ export function AccountCard({
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         <span className="chip">
           <Shield size={11} />
           {account.isolationMode === 'isolated' ? c.isolatedMode : c.systemMode}
@@ -144,16 +144,7 @@ export function AccountCard({
         </div>
       )}
 
-      <div
-        style={{
-          fontSize: '11.5px',
-          color: 'var(--text-muted)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          gap: '8px',
-          flexWrap: 'wrap',
-        }}
-      >
+      <div className="account-meta-row">
         <span>
           {c.lastVerified}
           {formatDateTime(account.lastVerifiedAt, lang, c.never)}

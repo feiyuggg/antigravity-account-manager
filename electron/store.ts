@@ -53,6 +53,7 @@ export function generateNextAccountDefaults(
 export function createDefaultSettings(): AppSettings {
   return {
     agyPathOverride: '',
+    gflowPathOverride: '',
     antigravityAppPath: DEFAULT_ANTIGRAVITY_APP_PATH,
     profilesRootDir: getDefaultProfilesRootDir(),
     defaultAuthMode: 'terminal-login',
@@ -63,6 +64,7 @@ export function createDefaultSettings(): AppSettings {
     shareGlobalCustomizations: true,
     symlinkShellConfig: true,
     autoRestoreActiveAccount: true,
+    syncGflowOnAccountSwitch: false,
     showTrayAccount: false,
     theme: 'system',
     language: 'auto',

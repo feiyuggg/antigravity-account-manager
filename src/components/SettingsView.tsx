@@ -8,6 +8,7 @@ import {
 import type {
   AppSettings,
   AuthMode,
+  GflowState,
   LanguageSetting,
   PostRestartCommandItem,
   PostRestartHooksResult,
@@ -21,6 +22,7 @@ interface SettingsViewProps {
   systemLocale: string;
   settings: AppSettings;
   runtimeInfo: RuntimeInfo | null;
+  gflowState: GflowState;
   updateState: UpdateState;
   onUpdateSettings: (partial: Partial<AppSettings>) => Promise<void>;
   onRunPostRestartHooks: () => Promise<PostRestartHooksResult>;
@@ -57,6 +59,7 @@ export function SettingsView({
   systemLocale,
   settings,
   runtimeInfo,
+  gflowState,
   updateState,
   onUpdateSettings,
   onRunPostRestartHooks,
@@ -68,6 +71,7 @@ export function SettingsView({
   const detectedSystemLangLabel = getLanguageDisplayLabel(detectLanguageFromLocale(systemLocale));
 
   const [agyInput, setAgyInput] = useState(settings.agyPathOverride);
+  const [gflowInput, setGflowInput] = useState(settings.gflowPathOverride ?? '');
   const [appPathInput, setAppPathInput] = useState(settings.antigravityAppPath);
   const [profilesDirInput, setProfilesDirInput] = useState(settings.profilesRootDir);
   const [extraArgsInput, setExtraArgsInput] = useState(settings.extraLaunchArgs);
@@ -121,6 +125,7 @@ export function SettingsView({
 
     await onUpdateSettings({
       agyPathOverride: agyInput.trim(),
+      gflowPathOverride: gflowInput.trim(),
       antigravityAppPath: appPathInput.trim() || settings.antigravityAppPath,
       profilesRootDir: profilesDirInput.trim() || settings.profilesRootDir,
       extraLaunchArgs: extraArgsInput.trim(),
@@ -184,6 +189,26 @@ export function SettingsView({
               placeholder={s.agyPathPlaceholder}
               value={agyInput}
               onChange={(e) => setAgyInput(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="card setting-row">
+          <div className="setting-info">
+            <div className="setting-title">{s.gflowPathTitle}</div>
+            <div className="setting-desc">
+              {s.gflowPathResolved}
+              <span className="mono">{gflowState.binaryPath ?? s.gflowPathNotFound}</span>
+              {gflowState.version ? ` (${gflowState.version})` : ''}
+              {s.gflowPathSuffix}
+            </div>
+          </div>
+          <div style={{ minWidth: '300px' }}>
+            <input
+              className="input mono"
+              placeholder={s.gflowPathPlaceholder}
+              value={gflowInput}
+              onChange={(e) => setGflowInput(e.target.value)}
             />
           </div>
         </div>
@@ -414,6 +439,20 @@ export function SettingsView({
               void onUpdateSettings({ autoRestoreActiveAccount: checked })
             }
             label={settings.autoRestoreActiveAccount ? s.enabled : s.disabled}
+          />
+        </div>
+
+        <div className="card setting-row">
+          <div className="setting-info">
+            <div className="setting-title">{s.syncGflowTitle}</div>
+            <div className="setting-desc">{s.syncGflowDesc}</div>
+          </div>
+          <ToggleSwitch
+            checked={Boolean(settings.syncGflowOnAccountSwitch)}
+            onChange={(checked) =>
+              void onUpdateSettings({ syncGflowOnAccountSwitch: checked })
+            }
+            label={settings.syncGflowOnAccountSwitch ? s.enabled : s.disabled}
           />
         </div>
 

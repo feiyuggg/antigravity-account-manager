@@ -13,6 +13,7 @@ import { AccountCard } from './components/AccountCard';
 import { AccountFormModal } from './components/AccountFormModal';
 import { ActiveBanner } from './components/ActiveBanner';
 import { AuditLogView } from './components/AuditLogView';
+import { GflowView } from './components/GflowView';
 import { ActiveTab, Header } from './components/Header';
 import { SettingsView } from './components/SettingsView';
 import { WorkflowModal } from './components/WorkflowModal';
@@ -377,12 +378,35 @@ export default function App() {
           </div>
         )}
 
+        {activeTab === 'gflow' && (
+          <GflowView
+            lang={lang}
+            gflowState={state.gflowState}
+            onRefresh={() => void window.accountManager.gflowRefresh().then(setState)}
+            onUse={(name) => void window.accountManager.gflowUse(name).then(setState)}
+            onVerify={(name) => void window.accountManager.gflowCheckStatus(name).then(setState)}
+            onCheckCredits={(opts) =>
+              void window.accountManager.gflowCheckCredits(opts).then(setState)
+            }
+            onRenew={(opts) => void window.accountManager.gflowRenew(opts).then(setState)}
+            onLoginStart={(input) => window.accountManager.gflowLoginStart(input)}
+            onCancelOp={() => void window.accountManager.gflowCancelOp()}
+            onLogout={(name) => void window.accountManager.gflowLogout(name).then(setState)}
+            onOpenFolder={(name) => void window.accountManager.gflowOpenProfileFolder(name)}
+            onClearFeedback={() =>
+              void window.accountManager.gflowClearFeedback().then(setState)
+            }
+            onOpenSettings={() => setActiveTab('settings')}
+          />
+        )}
+
         {activeTab === 'settings' && (
           <SettingsView
             lang={lang}
             systemLocale={state.systemLocale || browserLocale}
             settings={state.settings}
             runtimeInfo={state.runtimeInfo}
+            gflowState={state.gflowState}
             updateState={state.updateState}
             onUpdateSettings={handleUpdateSettings}
             onRunPostRestartHooks={async () => {

@@ -7,7 +7,7 @@
   </p>
   <p>
     <a href="https://github.com/feiyuggg/antigravity-account-manager/releases/latest">
-      <img src="https://img.shields.io/badge/release-v1.2.5-2563eb?style=flat-square" alt="Latest Release v1.2.5" />
+      <img src="https://img.shields.io/badge/release-v1.3.0-2563eb?style=flat-square" alt="Latest Release v1.3.0" />
     </a>
     <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-0f172a?style=flat-square" alt="macOS | Windows | Linux" />
     <img src="https://img.shields.io/badge/auth-official%20agy%20acp-10b981?style=flat-square" alt="Official agy acp" />
@@ -29,7 +29,7 @@
 </div>
 
 > [!TIP]
-> **立即下载最新版本（`v1.2.5`）**：前往 [GitHub Releases 最新版本页面](https://github.com/feiyuggg/antigravity-account-manager/releases/latest)、查看 [全部历史版本](https://github.com/feiyuggg/antigravity-account-manager/releases)，或直接跳转至下方 [全平台下载表格](#下载与安装)。
+> **立即下载最新版本（`v1.3.0`）**：前往 [GitHub Releases 最新版本页面](https://github.com/feiyuggg/antigravity-account-manager/releases/latest)、查看 [全部历史版本](https://github.com/feiyuggg/antigravity-account-manager/releases)，或直接跳转至下方 [全平台下载表格](#下载与安装)。
 
 专为 Google Antigravity 打造的**跨平台多账号免重登切换工具**。通过按平台隔离每个账号的运行环境目录（macOS 含 `HOME` / `CFFIXED_USER_HOME` 与独立 Keychain，Windows 含独立 `USERPROFILE` / `APPDATA` / `LOCALAPPDATA`，Linux 含独立 `HOME` / `XDG_*`），并严格调用官方 `agy acp` 认证流程，让你随时一键切换账号并重启 Antigravity，**无需反复登录**，同时无缝保留历史对话、项目、MCP 配置、技能与扩展插件。
 
@@ -43,9 +43,9 @@
   <sub><strong>账号总览与环境变量隔离</strong> — 实时监测运行环境状态、一键纳管主号，并支持单卡一键切号重启。</sub>
 </p>
 
-| 一键浏览器 ACP 认证与自动识别邮箱 | 启动参数、多插件联动与数据共享设置 | 透明可核查的 ACP 审计日志 |
-| :---: | :---: | :---: |
-| ![一键浏览器 ACP 认证](./docs/screenshots/quick-add-auth.png) | ![隔离与设置](./docs/screenshots/settings.png) | ![ACP 审计日志](./docs/screenshots/audit-log.png) |
+| 一键浏览器 ACP 认证与自动识别邮箱 | gflow 多账号切换与点数查询 | 启动参数、多插件联动与数据共享设置 | 透明可核查的 ACP 审计日志 |
+| :---: | :---: | :---: | :---: |
+| ![一键浏览器 ACP 认证](./docs/screenshots/quick-add-auth.png) | ![gflow 多账号切换与点数查询](./docs/screenshots/gflow.png) | ![隔离与设置](./docs/screenshots/settings.png) | ![ACP 审计日志](./docs/screenshots/audit-log.png) |
 
 ---
 
@@ -84,6 +84,16 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <h3>内置 <code>gflow</code> 多账号切换与剩余点数查询</h3>
+      新增独立 <strong>gflow</strong> 标签页与托盘快捷切换子菜单，严格调用官方 <code>gflow auth</code> 与 <code>gflow credits</code> CLI：一键切换默认档案（同步终端 CLI 与 MCP）、校验或静默续期会话、单卡与批量查询剩余点数并汇总展示，还可在切换 Antigravity 账号时自动联动切换同邮箱 gflow 档案。
+    </td>
+    <td width="50%" valign="top">
+      <h3>macOS 舒展毛玻璃排版与代理证书清理</h3>
+      居中对称顶栏导航、宽敞两列卡片网格与横向状态徽章，配合自动清理失效临时证书及残留回环代理环境变量，保障浏览器登录与远程探活稳定可靠。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <h3>极简状态栏托盘与全程审计日志</h3>
       默认采用纯图标托盘避免刘海屏菜单栏遮挡，支持切换固定宽度槽位编号（<code>#1</code> / <code>#2</code>）。每一次 <code>agy acp</code> RPC 调用、隔离环境准备与插件 Hook 执行均附带耗时记录。
     </td>
@@ -98,16 +108,16 @@
 
 ## 下载与安装
 
-前往 [GitHub Releases 最新版本 (`v1.2.5`)](https://github.com/feiyuggg/antigravity-account-manager/releases/latest)、查看 [`v1.2.5` 发布说明](https://github.com/feiyuggg/antigravity-account-manager/releases/tag/v1.2.5)、浏览 [全部历史版本](https://github.com/feiyuggg/antigravity-account-manager/releases)，或直接点击下方对应平台下载链接：
+前往 [GitHub Releases 最新版本 (`v1.3.0`)](https://github.com/feiyuggg/antigravity-account-manager/releases/latest)、查看 [`v1.3.0` 发布说明](https://github.com/feiyuggg/antigravity-account-manager/releases/tag/v1.3.0)、浏览 [全部历史版本](https://github.com/feiyuggg/antigravity-account-manager/releases)，或直接点击下方对应平台下载链接：
 
 | 平台与架构 | 下载链接 | 说明 |
 | :--- | :--- | :--- |
-| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.2.5-macOS-arm64.dmg](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/Antigravity-Account-Manager-1.2.5-macOS-arm64.dmg) | 推荐，打开后拖入 `Applications` |
-| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.2.5-macOS-arm64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/Antigravity-Account-Manager-1.2.5-macOS-arm64.zip) | 免挂载解压即用 |
-| **Windows** (`x64` 绿色便携包) | [Antigravity-Account-Manager-1.2.5-Windows-x64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/Antigravity-Account-Manager-1.2.5-Windows-x64.zip) | 解压后双击 `Antigravity Account Manager.exe` 运行 |
-| **Linux** (`x64` / x86_64) | [Antigravity-Account-Manager-1.2.5-Linux-x64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/Antigravity-Account-Manager-1.2.5-Linux-x64.tar.gz) | 解压后运行 `./antigravity-account-manager`，可选 `./install-desktop.sh` 注册桌面图标 |
-| **Linux** (`arm64`) | [Antigravity-Account-Manager-1.2.5-Linux-arm64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/Antigravity-Account-Manager-1.2.5-Linux-arm64.tar.gz) | 解压后运行 `./antigravity-account-manager`，可选 `./install-desktop.sh` 注册桌面图标 |
-| **完整性校验** | [SHA256SUMS.txt](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/SHA256SUMS.txt) | `SHA-256` 校验文件 |
+| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.3.0-macOS-arm64.dmg](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-macOS-arm64.dmg) | 推荐，打开后拖入 `Applications` |
+| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.3.0-macOS-arm64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-macOS-arm64.zip) | 免挂载解压即用 |
+| **Windows** (`x64` 绿色便携包) | [Antigravity-Account-Manager-1.3.0-Windows-x64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-Windows-x64.zip) | 解压后双击 `Antigravity Account Manager.exe` 运行 |
+| **Linux** (`x64` / x86_64) | [Antigravity-Account-Manager-1.3.0-Linux-x64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-Linux-x64.tar.gz) | 解压后运行 `./antigravity-account-manager`，可选 `./install-desktop.sh` 注册桌面图标 |
+| **Linux** (`arm64`) | [Antigravity-Account-Manager-1.3.0-Linux-arm64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-Linux-arm64.tar.gz) | 解压后运行 `./antigravity-account-manager`，可选 `./install-desktop.sh` 注册桌面图标 |
+| **完整性校验** | [SHA256SUMS.txt](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/SHA256SUMS.txt) | `SHA-256` 校验文件 |
 
 <details>
 <summary>首次打开系统安全提示处理（macOS / Windows / Linux）</summary>

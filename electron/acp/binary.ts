@@ -34,6 +34,88 @@ export function getPreferredRuntimeBinDirs(): string[] {
   });
 }
 
+const CA_FILE_ENV_KEYS = [
+  'SSL_CERT_FILE',
+  'REQUESTS_CA_BUNDLE',
+  'CURL_CA_BUNDLE',
+  'NODE_EXTRA_CA_CERTS',
+  'AWS_CA_BUNDLE',
+  'GIT_SSL_CAINFO',
+  'GRPC_DEFAULT_SSL_ROOTS_FILE_PATH',
+  'PIP_CERT',
+  'npm_config_cafile',
+] as const;
+
+const PROXY_ENV_KEYS = [
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'ALL_PROXY',
+  'all_proxy',
+] as const;
+
+const EPHEMERAL_PROXY_CERT_RE = /[/\\]proxy_cert_\d+\.pem$/i;
+const LOOPBACK_PROXY_RE = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/?$/i;
+
+/**
+ * Strip stale CA bundle / extra cert env vars pointing to non-existent files
+ * (such as ephemeral sandbox `proxy_cert_*.pem` files from parent shells) and,
+ * when a dead ephemeral proxy cert was present, strip its paired loopback proxy vars
+ * while preserving valid user-configured certificates and proxies.
+ */
+export function sanitizeStaleCertAndProxyEnv(
+  env: NodeJS.ProcessEnv,
+  explicitKeys?: Set<string>,
+): NodeJS.ProcessEnv {
+  let hadDeadEphemeralProxyCert = false;
+
+  for (const key of CA_FILE_ENV_KEYS) {
+    if (explicitKeys?.has(key)) continue;
+    const val = env[key]?.trim();
+    if (!val) continue;
+    let exists = false;
+    try {
+      exists = fs.statSync(val).isFile();
+    } catch {
+      exists = false;
+    }
+    if (!exists) {
+      if (EPHEMERAL_PROXY_CERT_RE.test(val)) {
+        hadDeadEphemeralProxyCert = true;
+      }
+      delete env[key];
+    }
+  }
+
+  if (!explicitKeys?.has('SSL_CERT_DIR')) {
+    const certDir = env.SSL_CERT_DIR?.trim();
+    if (certDir) {
+      let dirExists = false;
+      try {
+        dirExists = fs.statSync(certDir).isDirectory();
+      } catch {
+        dirExists = false;
+      }
+      if (!dirExists) {
+        delete env.SSL_CERT_DIR;
+      }
+    }
+  }
+
+  if (hadDeadEphemeralProxyCert) {
+    for (const key of PROXY_ENV_KEYS) {
+      if (explicitKeys?.has(key)) continue;
+      const val = env[key]?.trim();
+      if (val && LOOPBACK_PROXY_RE.test(val)) {
+        delete env[key];
+      }
+    }
+  }
+
+  return env;
+}
+
 /**
  * Build a sanitized base environment for spawning official `agy` and helper commands.
  */
@@ -68,7 +150,10 @@ export function buildBaseEnv(extraEnv?: Record<string, string>): NodeJS.ProcessE
     ...extraEnv,
   };
   delete env.ELECTRON_RUN_AS_NODE;
-  return env;
+  return sanitizeStaleCertAndProxyEnv(
+    env,
+    extraEnv ? new Set(Object.keys(extraEnv)) : undefined,
+  );
 }
 
 function isExecutableFile(candidate: string): boolean {
@@ -85,10 +170,16 @@ function isExecutableFile(candidate: string): boolean {
 }
 
 /**
- * Resolve the absolute path to the official `agy` CLI binary without shelling out.
+ * Resolve an executable CLI binary across explicit override paths, standard system directories,
+ * and PATH without spawning a shell.
  */
-export function resolveAgyBinary(overridePath?: string): string | null {
-  const trimmed = overridePath?.trim();
+export function resolveCliBinary(options: {
+  binaryNames: string[];
+  extraUnixCandidates?: string[];
+  extraWinDirs?: (localAppData: string) => string[];
+  overridePath?: string;
+}): string | null {
+  const trimmed = options.overridePath?.trim();
   if (trimmed) {
     const expanded =
       trimmed.startsWith('~/') || (process.platform === 'win32' && trimmed.startsWith('~\\'))
@@ -98,35 +189,39 @@ export function resolveAgyBinary(overridePath?: string): string | null {
   }
 
   const home = os.homedir();
-  const binaryNames =
-    process.platform === 'win32' ? ['agy.exe', 'agy.cmd', 'agy.bat', 'agy'] : ['agy'];
-
   const candidates: string[] = [];
+
   if (process.platform === 'win32') {
     const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
     const candidateDirs = [
       path.join(home, '.local', 'bin'),
-      path.join(localAppData, 'Programs', 'Antigravity', 'resources', 'app', 'bin'),
-      path.join(localAppData, 'Antigravity'),
+      ...(options.extraWinDirs?.(localAppData) ?? []),
     ];
     for (const dir of candidateDirs) {
-      for (const binName of binaryNames) {
+      for (const binName of options.binaryNames) {
         candidates.push(path.join(dir, binName));
       }
     }
   } else {
-    candidates.push(path.join(home, '.local', 'bin', 'agy'));
-    if (process.platform === 'darwin') {
-      candidates.push('/opt/homebrew/bin/agy', '/usr/local/bin/agy');
-    } else {
-      candidates.push('/usr/local/bin/agy', '/usr/bin/agy');
+    for (const binName of options.binaryNames) {
+      candidates.push(path.join(home, '.local', 'bin', binName));
+    }
+    if (options.extraUnixCandidates) {
+      candidates.push(...options.extraUnixCandidates);
+    }
+    for (const binName of options.binaryNames) {
+      if (process.platform === 'darwin') {
+        candidates.push(`/opt/homebrew/bin/${binName}`, `/usr/local/bin/${binName}`);
+      } else {
+        candidates.push(`/usr/local/bin/${binName}`, `/usr/bin/${binName}`);
+      }
     }
   }
 
   const envPath = process.env.PATH ?? '';
   for (const dir of envPath.split(path.delimiter)) {
     if (!dir) continue;
-    for (const binName of binaryNames) {
+    for (const binName of options.binaryNames) {
       candidates.push(path.join(dir, binName));
     }
   }
@@ -145,19 +240,40 @@ export function resolveAgyBinary(overridePath?: string): string | null {
 }
 
 /**
- * Query `agy --version` directly.
+ * Resolve the absolute path to the official `agy` CLI binary without shelling out.
  */
-export async function getAgyVersion(agyPath: string): Promise<string | null> {
+export function resolveAgyBinary(overridePath?: string): string | null {
+  return resolveCliBinary({
+    binaryNames: process.platform === 'win32' ? ['agy.exe', 'agy.cmd', 'agy.bat', 'agy'] : ['agy'],
+    extraWinDirs: (localAppData) => [
+      path.join(localAppData, 'Programs', 'Antigravity', 'resources', 'app', 'bin'),
+      path.join(localAppData, 'Antigravity'),
+    ],
+    overridePath,
+  });
+}
+
+/**
+ * Query `<cli> --version` directly.
+ */
+export async function getCliVersion(cliPath: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync(agyPath, ['--version'], {
+    const { stdout } = await execFileAsync(cliPath, ['--version'], {
       env: buildBaseEnv(),
       timeout: 8000,
       windowsHide: true,
-      shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(agyPath),
+      shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(cliPath),
     });
     const line = stdout.trim().split(/\r?\n/)[0]?.trim();
     return line || null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Query `agy --version` directly.
+ */
+export async function getAgyVersion(agyPath: string): Promise<string | null> {
+  return await getCliVersion(agyPath);
 }

@@ -1,4 +1,13 @@
-import { ArrowUpCircle, Loader2, RefreshCw, ScrollText, Settings, ShieldCheck, Users } from 'lucide-react';
+import {
+  ArrowUpCircle,
+  Clapperboard,
+  Loader2,
+  RefreshCw,
+  ScrollText,
+  Settings,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
 import appIconUrl from '../../docs/icon.png';
 import { getMessages } from '../../shared/i18n';
 import type {
@@ -8,7 +17,7 @@ import type {
   UpdateState,
 } from '../../shared/types';
 
-export type ActiveTab = 'dashboard' | 'settings' | 'audit';
+export type ActiveTab = 'dashboard' | 'gflow' | 'settings' | 'audit';
 
 interface HeaderProps {
   lang: ResolvedLanguage;
@@ -73,9 +82,11 @@ export function Header({
   return (
     <header className="titlebar">
       <div className="titlebar-left">
-        <div className="brand">
+        <div className="brand" title="Antigravity Account Manager">
           <img src={appIconUrl} alt="" className="brand-icon" />
-          <span>Antigravity Account Manager</span>
+          <span>
+            Antigravity<span className="brand-suffix"> Account Manager</span>
+          </span>
         </div>
         <span className="brand-badge" title={h.brandBadgeTitle}>
           <ShieldCheck size={12} />
@@ -92,6 +103,14 @@ export function Header({
           >
             <Users size={14} />
             {h.tabDashboard}
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'gflow' ? 'active' : ''}
+            onClick={() => onTabChange('gflow')}
+          >
+            <Clapperboard size={14} />
+            {h.tabGflow}
           </button>
           <button
             type="button"
@@ -119,13 +138,13 @@ export function Header({
         </div>
         <button
           type="button"
-          className="btn btn-sm"
+          className="btn icon-btn"
           disabled={isRefreshing}
           onClick={onRefresh}
           title={h.refreshTitle}
+          aria-label={h.refresh}
         >
-          <RefreshCw size={13} className={isRefreshing ? 'spin' : ''} />
-          {isRefreshing ? h.refreshing : h.refresh}
+          <RefreshCw size={14} className={isRefreshing ? 'spin' : ''} />
         </button>
         <button
           type="button"

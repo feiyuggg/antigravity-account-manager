@@ -4,6 +4,7 @@ import type {
   AppSettings,
   AppStateSnapshot,
   AuthMode,
+  GflowLoginInput,
   LoginStartInput,
   PostRestartHooksResult,
   SwitchStartInput,
@@ -32,6 +33,16 @@ export interface AccountManagerApi {
   clearAuditLog: () => Promise<AppStateSnapshot>;
   openExternalUrl: (url: string) => Promise<void>;
   copyText: (text: string) => Promise<void>;
+  gflowRefresh: () => Promise<AppStateSnapshot>;
+  gflowUse: (profileName: string) => Promise<AppStateSnapshot>;
+  gflowCheckStatus: (profileName: string) => Promise<AppStateSnapshot>;
+  gflowCheckCredits: (options?: { profile?: string; all?: boolean }) => Promise<AppStateSnapshot>;
+  gflowRenew: (options?: { profile?: string; all?: boolean }) => Promise<AppStateSnapshot>;
+  gflowLoginStart: (input: GflowLoginInput) => Promise<void>;
+  gflowCancelOp: () => Promise<void>;
+  gflowLogout: (profileName: string) => Promise<AppStateSnapshot>;
+  gflowOpenProfileFolder: (profileName: string) => Promise<void>;
+  gflowClearFeedback: () => Promise<AppStateSnapshot>;
   onStateChanged: (callback: (snapshot: AppStateSnapshot) => void) => () => void;
 }
 
@@ -59,6 +70,16 @@ const api: AccountManagerApi = {
   clearAuditLog: () => ipcRenderer.invoke('audit:clear'),
   openExternalUrl: (url) => ipcRenderer.invoke('shell:openExternal', url),
   copyText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
+  gflowRefresh: () => ipcRenderer.invoke('gflow:refresh'),
+  gflowUse: (profileName) => ipcRenderer.invoke('gflow:use', profileName),
+  gflowCheckStatus: (profileName) => ipcRenderer.invoke('gflow:status', profileName),
+  gflowCheckCredits: (options) => ipcRenderer.invoke('gflow:credits', options),
+  gflowRenew: (options) => ipcRenderer.invoke('gflow:renew', options),
+  gflowLoginStart: (input) => ipcRenderer.invoke('gflow:loginStart', input),
+  gflowCancelOp: () => ipcRenderer.invoke('gflow:cancelOp'),
+  gflowLogout: (profileName) => ipcRenderer.invoke('gflow:logout', profileName),
+  gflowOpenProfileFolder: (profileName) => ipcRenderer.invoke('gflow:openProfileFolder', profileName),
+  gflowClearFeedback: () => ipcRenderer.invoke('gflow:clearFeedback'),
   onStateChanged: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, snapshot: AppStateSnapshot) => {
       callback(snapshot);

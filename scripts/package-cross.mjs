@@ -33,7 +33,25 @@ function resolveElectronVersion() {
 const ELECTRON_VERSION = resolveElectronVersion();
 const ELECTRON_BASE_URL = `https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}`;
 
+function hasProxyEnv() {
+  return Boolean(
+    process.env.HTTPS_PROXY ||
+      process.env.https_proxy ||
+      process.env.HTTP_PROXY ||
+      process.env.http_proxy,
+  );
+}
+
 function fetchUrlBuffer(rawUrl, redirectsLeft = 6) {
+  if (hasProxyEnv()) {
+    try {
+      return Promise.resolve(
+        execFileSync('curl', ['-fsSL', rawUrl], { maxBuffer: 16 * 1024 * 1024 }),
+      );
+    } catch {
+      // fall through to Node https client
+    }
+  }
   return new Promise((resolve, reject) => {
     const parsed = new URL(rawUrl);
     const client = parsed.protocol === 'https:' ? https : http;
@@ -69,11 +87,33 @@ function fetchUrlBuffer(rawUrl, redirectsLeft = 6) {
       },
     );
     req.on('timeout', () => req.destroy(new Error(`Timeout fetching ${rawUrl}`)));
-    req.on('error', reject);
+    req.on('error', (err) => {
+      try {
+        resolve(execFileSync('curl', ['-fsSL', rawUrl], { maxBuffer: 16 * 1024 * 1024 }));
+      } catch {
+        reject(err);
+      }
+    });
   });
 }
 
 function downloadFileWithRedirects(rawUrl, destPath, redirectsLeft = 6) {
+  const tryCurlDownload = () => {
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    const tmpPath = `${destPath}.part`;
+    execFileSync('curl', ['-fsSL', '-o', tmpPath, rawUrl], { stdio: 'inherit' });
+    fs.renameSync(tmpPath, destPath);
+  };
+
+  if (hasProxyEnv()) {
+    try {
+      tryCurlDownload();
+      return Promise.resolve();
+    } catch {
+      // fall through to Node https client
+    }
+  }
+
   return new Promise((resolve, reject) => {
     const parsed = new URL(rawUrl);
     const client = parsed.protocol === 'https:' ? https : http;
@@ -123,7 +163,14 @@ function downloadFileWithRedirects(rawUrl, destPath, redirectsLeft = 6) {
       },
     );
     req.on('timeout', () => req.destroy(new Error(`Timeout downloading ${rawUrl}`)));
-    req.on('error', reject);
+    req.on('error', (err) => {
+      try {
+        tryCurlDownload();
+        resolve();
+      } catch {
+        reject(err);
+      }
+    });
   });
 }
 

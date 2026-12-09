@@ -27,6 +27,8 @@ import type {
   AppStateSnapshot,
   AuditEntry,
   AuthMode,
+  GflowLoginInput,
+  GflowState,
   LoginStartInput,
   PostRestartCommandItem,
   PostRestartHooksResult,
@@ -39,6 +41,19 @@ import type {
 } from '../shared/types';
 import { getAgyVersion, resolveAgyBinary } from './acp/binary';
 import { AcpClient, TerminalLoginSession } from './acp/client';
+import {
+  checkGflowProfileStatus,
+  findMatchingGflowProfileByEmail,
+  getGflowProfileCredits,
+  getGflowVersion,
+  GflowLoginSession,
+  listGflowCredits,
+  listGflowProfiles,
+  logoutGflowProfile,
+  renewGflowProfiles,
+  resolveGflowBinary,
+  useGflowProfile,
+} from './gflow';
 import {
   extractPreservedLaunchArgs,
   extractRemoteDebuggingPort,
@@ -93,6 +108,17 @@ let updateState: UpdateState = {
 };
 let activeWorkflowAbort: AbortController | null = null;
 let activeTerminalSession: TerminalLoginSession | null = null;
+let gflowState: GflowState = {
+  installed: false,
+  binaryPath: null,
+  version: null,
+  profiles: [],
+  defaultProfile: null,
+  verifications: {},
+  busy: false,
+  activeOp: 'idle',
+};
+let activeGflowLoginSession: GflowLoginSession | null = null;
 
 const MAX_AUDIT_ENTRIES = 250;
 let pendingBroadcastTimer: NodeJS.Timeout | null = null;
@@ -287,6 +313,11 @@ function getSnapshotState(): AppStateSnapshot {
     auditLog: [...auditLog],
     workflowState: { ...workflowState },
     updateState: { ...updateState },
+    gflowState: {
+      ...gflowState,
+      profiles: gflowState.profiles.map((p) => ({ ...p })),
+      verifications: { ...gflowState.verifications },
+    },
     isRefreshing,
     resolvedLanguage,
     systemLocale,
@@ -376,6 +407,9 @@ function updateTray(): void {
     workflowBusy: isWorkflowRunning(),
     updateBusy: isUpdateBusy(),
     showTrayAccount: data.settings.showTrayAccount,
+    gflowDefault: gflowState.defaultProfile,
+    gflowBusy: gflowState.busy,
+    gflowProfiles: gflowState.profiles.map((p) => `${p.name}:${p.isDefault ? 1 : 0}:${p.cookiesPresent ? 1 : 0}`),
     language: data.settings.language,
     lang,
     detectedLangLabel,
@@ -447,6 +481,23 @@ function updateTray(): void {
     menuItems.push({
       label: trayMsgs.noAccounts,
       enabled: false,
+    });
+  }
+
+  if (gflowState.installed && gflowState.profiles.length > 0) {
+    menuItems.push({
+      label: trayMsgs.switchGflow(gflowState.defaultProfile),
+      submenu: gflowState.profiles.map((p) => {
+        const verified = gflowState.verifications[p.name]?.verified;
+        const readyTag = verified === true ? '✓' : p.cookiesPresent ? '✓' : '○';
+        return {
+          label: `${p.isDefault ? '● ' : '   '}${p.name}${p.googleAccount ? ` (${p.googleAccount})` : ''}  ${readyTag}`,
+          enabled: !gflowState.busy,
+          click: () => {
+            void switchGflowProfileInternal(p.name);
+          },
+        };
+      }),
     });
   }
 
@@ -679,13 +730,15 @@ async function refreshAll(): Promise<AppStateSnapshot> {
     };
     scheduleBroadcastState();
 
+    const accounts = store.listAccounts();
+    const gflowPromise = refreshGflowState({ keepFeedback: true });
     if (agyPath) {
-      const accounts = store.listAccounts();
       await runWithConcurrency(accounts, 3, async (acc) => {
         await probeAccountInternal(acc, agyPath, settings);
         scheduleBroadcastState();
       });
     }
+    await gflowPromise;
 
     return getSnapshotState();
   } finally {
@@ -923,6 +976,33 @@ async function restartAntigravityForAccount(
 
   store.setActiveAccount(target.id);
   appStatus = enrichAppStatusWithAccount(await getAntigravityAppStatus(settings.antigravityAppPath));
+
+  if (settings.syncGflowOnAccountSwitch) {
+    try {
+      const gflowPath = resolveGflowBinary(settings.gflowPathOverride);
+      const targetEmail = sessionStatuses[target.id]?.detectedEmail || target.emailHint;
+      if (gflowPath && targetEmail) {
+        const knownProfiles =
+          gflowState.profiles.length > 0
+            ? gflowState.profiles
+            : await listGflowProfiles(gflowPath, recordAudit);
+        const matched = findMatchingGflowProfileByEmail(knownProfiles, targetEmail);
+        if (matched && !matched.isDefault) {
+          await useGflowProfile(gflowPath, matched.name, recordAudit);
+          await refreshGflowState({ keepFeedback: true });
+          const lm = getMessages(getResolvedLanguage()).main;
+          gflowState = {
+            ...gflowState,
+            message: lm.gflowSwitched(matched.name),
+            error: undefined,
+          };
+          scheduleBroadcastState();
+        }
+      }
+    } catch {
+      // Linked gflow sync errors are captured in audit log without interrupting Antigravity switch.
+    }
+  }
 
   const hasCdpFlag = hasRemoteDebuggingPortFlag(launchArgs);
   const effectiveCommands = getEffectivePostRestartCommands(settings);
@@ -1587,16 +1667,16 @@ function createMainWindow(): void {
   const appIconPath = resolveAppIconPath();
 
   mainWindow = new BrowserWindow({
-    width: 1100,
-    height: 760,
-    minWidth: 880,
-    minHeight: 620,
+    width: 1160,
+    height: 780,
+    minWidth: 940,
+    minHeight: 640,
     show: !isSmokeTest,
     title: 'Antigravity Account Manager',
     ...(process.platform === 'darwin'
       ? {
           titleBarStyle: 'hiddenInset' as const,
-          trafficLightPosition: { x: 16, y: 18 },
+          trafficLightPosition: { x: 16, y: 19 },
           ...(isSmokeTest
             ? { backgroundColor: '#0b0f19' }
             : {
@@ -1678,6 +1758,511 @@ function createMainWindow(): void {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+}
+
+async function refreshGflowState(options?: { keepFeedback?: boolean }): Promise<GflowState> {
+  const settings = store.getSettings();
+  const gflowPath = resolveGflowBinary(settings.gflowPathOverride);
+  if (!gflowPath) {
+    gflowState = {
+      installed: false,
+      binaryPath: null,
+      version: null,
+      profiles: [],
+      defaultProfile: null,
+      verifications: {},
+      busy: gflowState.busy,
+      activeOp: gflowState.activeOp,
+      activeProfile: gflowState.activeProfile,
+      checkedAt: new Date().toISOString(),
+      ...(options?.keepFeedback
+        ? { message: gflowState.message, error: gflowState.error, output: gflowState.output }
+        : {}),
+    };
+    scheduleBroadcastState();
+    return gflowState;
+  }
+
+  try {
+    const [version, profiles] = await Promise.all([
+      getGflowVersion(gflowPath),
+      listGflowProfiles(gflowPath, recordAudit),
+    ]);
+    const validNames = new Set(profiles.map((p) => p.name));
+    const retainedVerifications: GflowState['verifications'] = {};
+    for (const [name, v] of Object.entries(gflowState.verifications)) {
+      if (validNames.has(name)) {
+        retainedVerifications[name] = v;
+      }
+    }
+    const defaultProfile = profiles.find((p) => p.isDefault)?.name ?? null;
+    gflowState = {
+      installed: true,
+      binaryPath: gflowPath,
+      version,
+      profiles,
+      defaultProfile,
+      verifications: retainedVerifications,
+      busy: gflowState.busy,
+      activeOp: gflowState.activeOp,
+      activeProfile: gflowState.activeProfile,
+      checkedAt: new Date().toISOString(),
+      ...(options?.keepFeedback
+        ? { message: gflowState.message, error: gflowState.error, output: gflowState.output }
+        : {}),
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    gflowState = {
+      ...gflowState,
+      installed: true,
+      binaryPath: gflowPath,
+      error: msg,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+  scheduleBroadcastState();
+  return gflowState;
+}
+
+function requireGflowBinary(): string {
+  const m = getMessages(getResolvedLanguage()).main;
+  const gflowPath = resolveGflowBinary(store.getSettings().gflowPathOverride);
+  if (!gflowPath) {
+    throw new Error(m.gflowNotFound);
+  }
+  return gflowPath;
+}
+
+async function switchGflowProfileInternal(profileName: string): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (gflowState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const gflowPath = requireGflowBinary();
+  gflowState = {
+    ...gflowState,
+    busy: true,
+    activeOp: 'use',
+    activeProfile: profileName,
+    message: undefined,
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    await useGflowProfile(gflowPath, profileName, recordAudit);
+    gflowState = { ...gflowState, busy: false, activeOp: 'idle', activeProfile: undefined };
+    await refreshGflowState({ keepFeedback: true });
+    gflowState = {
+      ...gflowState,
+      message: m.gflowSwitched(profileName),
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    gflowState = {
+      ...gflowState,
+      busy: false,
+      activeOp: 'idle',
+      activeProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+async function verifyGflowProfileInternal(profileName: string): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (gflowState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const gflowPath = requireGflowBinary();
+  gflowState = {
+    ...gflowState,
+    busy: true,
+    activeOp: 'status',
+    activeProfile: profileName,
+    message: m.gflowStatusRunning(profileName),
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    const verification = await checkGflowProfileStatus(gflowPath, profileName, recordAudit);
+    const prev = gflowState.verifications[profileName];
+    let merged: GflowState['verifications'][string] = {
+      ...verification,
+      ...(prev?.credits !== undefined ? { credits: prev.credits } : {}),
+      ...(prev?.subscriptionCredits !== undefined
+        ? { subscriptionCredits: prev.subscriptionCredits }
+        : {}),
+      ...(prev?.tier !== undefined ? { tier: prev.tier } : {}),
+      ...(prev?.creditsCheckedAt ? { creditsCheckedAt: prev.creditsCheckedAt } : {}),
+    };
+    let statusMessage = verification.message || undefined;
+
+    if (verification.verified) {
+      try {
+        const entry = await getGflowProfileCredits(gflowPath, profileName, recordAudit);
+        const now = new Date().toISOString();
+        if (entry.status === 'ok') {
+          merged = {
+            ...merged,
+            account: verification.account || entry.email,
+            credits: entry.credits,
+            subscriptionCredits: entry.subscriptionCredits,
+            tier: entry.tier,
+            creditsCheckedAt: now,
+            creditsError: undefined,
+          };
+          if (typeof entry.credits === 'number') {
+            statusMessage = m.gflowStatusWithCredits(
+              verification.account || entry.email || profileName,
+              entry.credits,
+            );
+          }
+        } else {
+          merged = {
+            ...merged,
+            creditsError: entry.error || 'Credits check failed',
+          };
+        }
+      } catch (creditsErr) {
+        merged = {
+          ...merged,
+          creditsError: creditsErr instanceof Error ? creditsErr.message : String(creditsErr),
+        };
+      }
+    }
+
+    gflowState = {
+      ...gflowState,
+      busy: false,
+      activeOp: 'idle',
+      activeProfile: undefined,
+      verifications: {
+        ...gflowState.verifications,
+        [profileName]: merged,
+      },
+      message: statusMessage,
+      error: verification.verified ? undefined : verification.message || undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    gflowState = {
+      ...gflowState,
+      busy: false,
+      activeOp: 'idle',
+      activeProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+async function checkGflowCreditsInternal(options?: {
+  profile?: string;
+  all?: boolean;
+}): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (gflowState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const gflowPath = requireGflowBinary();
+  const isAll = Boolean(options?.all || !options?.profile);
+  const targetLabel = isAll ? 'all' : (options?.profile ?? 'all');
+
+  gflowState = {
+    ...gflowState,
+    busy: true,
+    activeOp: 'credits',
+    activeProfile: isAll ? undefined : options?.profile,
+    message: m.gflowCreditsRunning(targetLabel),
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    const now = new Date().toISOString();
+    const nextVerifications = { ...gflowState.verifications };
+    let message: string | undefined;
+    let errorMsg: string | undefined;
+
+    if (isAll) {
+      const { entries, totalCredits } = await listGflowCredits(gflowPath, recordAudit);
+      let okCount = 0;
+      for (const entry of entries) {
+        const prev = nextVerifications[entry.profile];
+        if (entry.status === 'ok') {
+          okCount += 1;
+          nextVerifications[entry.profile] = {
+            verified: entry.authenticated,
+            account: entry.email || prev?.account,
+            message: prev?.message,
+            checkedAt: now,
+            credits: entry.credits,
+            subscriptionCredits: entry.subscriptionCredits,
+            tier: entry.tier,
+            creditsCheckedAt: now,
+            creditsError: undefined,
+          };
+        } else {
+          nextVerifications[entry.profile] = {
+            verified: prev?.verified ?? entry.authenticated,
+            account: entry.email || prev?.account,
+            message: prev?.message,
+            checkedAt: prev?.checkedAt ?? now,
+            ...(prev?.credits !== undefined ? { credits: prev.credits } : {}),
+            ...(prev?.subscriptionCredits !== undefined
+              ? { subscriptionCredits: prev.subscriptionCredits }
+              : {}),
+            ...(prev?.tier !== undefined ? { tier: prev.tier } : {}),
+            ...(prev?.creditsCheckedAt ? { creditsCheckedAt: prev.creditsCheckedAt } : {}),
+            creditsError: entry.error || 'Credits check failed',
+          };
+        }
+      }
+      message = m.gflowCreditsListDone(okCount, totalCredits);
+    } else if (options?.profile) {
+      const entry = await getGflowProfileCredits(gflowPath, options.profile, recordAudit);
+      const prev = nextVerifications[options.profile];
+      if (entry.status === 'ok') {
+        nextVerifications[options.profile] = {
+          verified: entry.authenticated,
+          account: entry.email || prev?.account,
+          message: prev?.message,
+          checkedAt: now,
+          credits: entry.credits,
+          subscriptionCredits: entry.subscriptionCredits,
+          tier: entry.tier,
+          creditsCheckedAt: now,
+          creditsError: undefined,
+        };
+        message = m.gflowCreditsUserDone(options.profile, entry.credits);
+      } else {
+        nextVerifications[options.profile] = {
+          verified: prev?.verified ?? entry.authenticated,
+          account: entry.email || prev?.account,
+          message: prev?.message,
+          checkedAt: prev?.checkedAt ?? now,
+          ...(prev?.credits !== undefined ? { credits: prev.credits } : {}),
+          creditsError: entry.error || 'Credits check failed',
+        };
+        errorMsg = entry.error || m.gflowCreditsUserDone(options.profile, null);
+      }
+    }
+
+    gflowState = {
+      ...gflowState,
+      busy: false,
+      activeOp: 'idle',
+      activeProfile: undefined,
+      verifications: nextVerifications,
+      message,
+      error: errorMsg,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    gflowState = {
+      ...gflowState,
+      busy: false,
+      activeOp: 'idle',
+      activeProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+async function renewGflowInternal(options?: {
+  profile?: string;
+  all?: boolean;
+}): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (gflowState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const gflowPath = requireGflowBinary();
+  const targetLabel = options?.all || !options?.profile ? 'all' : options.profile;
+  gflowState = {
+    ...gflowState,
+    busy: true,
+    activeOp: 'renew',
+    activeProfile: options?.profile,
+    message: m.gflowRenewRunning(targetLabel),
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    const res = await renewGflowProfiles(gflowPath, {
+      profile: options?.profile,
+      all: options?.all,
+      onAudit: recordAudit,
+    });
+    gflowState = { ...gflowState, busy: false, activeOp: 'idle', activeProfile: undefined };
+    await refreshGflowState({ keepFeedback: true });
+    gflowState = {
+      ...gflowState,
+      message: m.gflowRenewDone,
+      output: res.output || undefined,
+      error: res.ok ? undefined : res.output || m.gflowRenewDone,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    gflowState = {
+      ...gflowState,
+      busy: false,
+      activeOp: 'idle',
+      activeProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+async function startGflowLoginInternal(input: GflowLoginInput): Promise<void> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (gflowState.busy) {
+    throw new Error(m.busyShort);
+  }
+  let gflowPath: string;
+  try {
+    gflowPath = requireGflowBinary();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    gflowState = { ...gflowState, error: msg };
+    broadcastState();
+    return;
+  }
+
+  gflowState = {
+    ...gflowState,
+    busy: true,
+    activeOp: 'login',
+    activeProfile: input.profile,
+    message: m.gflowLoginRunning(input.profile),
+    output: '',
+    error: undefined,
+  };
+  broadcastState();
+
+  const session = new GflowLoginSession({ gflowPath, input, onAudit: recordAudit });
+  activeGflowLoginSession = session;
+
+  try {
+    await session.start({
+      onOutput: (fullOutput) => {
+        gflowState = {
+          ...gflowState,
+          output: fullOutput,
+        };
+        scheduleBroadcastState();
+      },
+    });
+    gflowState = { ...gflowState, busy: false, activeOp: 'idle', activeProfile: undefined };
+    await refreshGflowState({ keepFeedback: true });
+    let loginSuccessMessage = m.gflowLoginSuccess(input.profile);
+    try {
+      const entry = await getGflowProfileCredits(gflowPath, input.profile, recordAudit);
+      if (entry.status === 'ok') {
+        const now = new Date().toISOString();
+        gflowState = {
+          ...gflowState,
+          verifications: {
+            ...gflowState.verifications,
+            [input.profile]: {
+              verified: entry.authenticated,
+              account: entry.email || gflowState.verifications[input.profile]?.account,
+              checkedAt: now,
+              credits: entry.credits,
+              subscriptionCredits: entry.subscriptionCredits,
+              tier: entry.tier,
+              creditsCheckedAt: now,
+            },
+          },
+        };
+        if (typeof entry.credits === 'number') {
+          loginSuccessMessage = `${loginSuccessMessage} · ${m.gflowStatusWithCredits(
+            entry.email || input.profile,
+            entry.credits,
+          )}`;
+        }
+      }
+    } catch {
+      // credits lookup after login is best-effort
+    }
+    gflowState = {
+      ...gflowState,
+      message: loginSuccessMessage,
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isCancelled = /cancelled by user/i.test(msg);
+    gflowState = {
+      ...gflowState,
+      busy: false,
+      activeOp: 'idle',
+      activeProfile: undefined,
+      message: isCancelled ? m.gflowLoginCancelled : gflowState.message,
+      error: isCancelled ? undefined : msg,
+    };
+  } finally {
+    if (activeGflowLoginSession === session) {
+      activeGflowLoginSession = null;
+    }
+    broadcastState();
+  }
+}
+
+async function logoutGflowProfileInternal(profileName: string): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (gflowState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const gflowPath = requireGflowBinary();
+  gflowState = {
+    ...gflowState,
+    busy: true,
+    activeOp: 'logout',
+    activeProfile: profileName,
+    message: undefined,
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    await logoutGflowProfile(gflowPath, profileName, recordAudit);
+    gflowState = { ...gflowState, busy: false, activeOp: 'idle', activeProfile: undefined };
+    await refreshGflowState({ keepFeedback: true });
+    gflowState = {
+      ...gflowState,
+      message: m.gflowLoggedOut(profileName),
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    gflowState = {
+      ...gflowState,
+      busy: false,
+      activeOp: 'idle',
+      activeProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
 }
 
 function registerIpcHandlers(): void {
@@ -1867,7 +2452,69 @@ function registerIpcHandlers(): void {
         });
       });
     }
+    if (partial.gflowPathOverride !== undefined) {
+      await refreshGflowState({ keepFeedback: true });
+    }
     broadcastState();
+    return getSnapshotState();
+  });
+
+  ipcMain.handle('gflow:refresh', async () => {
+    await refreshGflowState({ keepFeedback: false });
+    return getSnapshotState();
+  });
+
+  ipcMain.handle('gflow:use', async (_evt, profileName: string) => {
+    return await switchGflowProfileInternal(profileName);
+  });
+
+  ipcMain.handle('gflow:status', async (_evt, profileName: string) => {
+    return await verifyGflowProfileInternal(profileName);
+  });
+
+  ipcMain.handle(
+    'gflow:credits',
+    async (_evt, options?: { profile?: string; all?: boolean }) => {
+      return await checkGflowCreditsInternal(options);
+    },
+  );
+
+  ipcMain.handle(
+    'gflow:renew',
+    async (_evt, options?: { profile?: string; all?: boolean }) => {
+      return await renewGflowInternal(options);
+    },
+  );
+
+  ipcMain.handle('gflow:loginStart', async (_evt, input: GflowLoginInput) => {
+    void startGflowLoginInternal(input);
+  });
+
+  ipcMain.handle('gflow:cancelOp', () => {
+    activeGflowLoginSession?.cancel();
+  });
+
+  ipcMain.handle('gflow:logout', async (_evt, profileName: string) => {
+    return await logoutGflowProfileInternal(profileName);
+  });
+
+  ipcMain.handle('gflow:openProfileFolder', async (_evt, profileName: string) => {
+    const profile = gflowState.profiles.find((p) => p.name === profileName);
+    if (profile?.profileDir && fs.existsSync(profile.profileDir)) {
+      await shell.openPath(profile.profileDir);
+    }
+  });
+
+  ipcMain.handle('gflow:clearFeedback', () => {
+    if (!gflowState.busy) {
+      gflowState = {
+        ...gflowState,
+        message: undefined,
+        error: undefined,
+        output: undefined,
+      };
+      broadcastState();
+    }
     return getSnapshotState();
   });
 

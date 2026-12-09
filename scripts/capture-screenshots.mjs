@@ -6,7 +6,9 @@ import { app, BrowserWindow, ipcMain, nativeTheme } from 'electron';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const OUT_DIR = path.join(ROOT_DIR, 'docs', 'screenshots');
+const OUT_DIR = process.env.SCREENSHOT_OUT_DIR
+  ? path.resolve(process.env.SCREENSHOT_OUT_DIR)
+  : path.join(ROOT_DIR, 'docs', 'screenshots');
 
 function buildDemoSnapshot(overrides = {}) {
   const accounts = [
@@ -49,6 +51,7 @@ function buildDemoSnapshot(overrides = {}) {
 
   const settings = {
     agyPathOverride: '',
+    gflowPathOverride: '',
     antigravityAppPath: '/Applications/Antigravity.app',
     profilesRootDir: '/Users/developer/.antigravity-accounts/profiles',
     defaultAuthMode: 'terminal-login',
@@ -72,6 +75,7 @@ function buildDemoSnapshot(overrides = {}) {
     shareGlobalCustomizations: true,
     symlinkShellConfig: true,
     autoRestoreActiveAccount: true,
+    syncGflowOnAccountSwitch: true,
     showTrayAccount: false,
     theme: 'dark',
     language: 'zh-CN',
@@ -230,9 +234,52 @@ function buildDemoSnapshot(overrides = {}) {
     },
     updateState: {
       phase: 'idle',
-      currentVersion: '1.2.5',
+      currentVersion: '1.3.0',
       releaseUrl: 'https://github.com/feiyuggg/antigravity-account-manager/releases',
       message: '',
+    },
+    gflowState: {
+      installed: true,
+      binaryPath: '/Users/developer/.local/bin/gflow',
+      version: '0.115.0',
+      profiles: [
+        {
+          name: 'work',
+          googleAccount: 'work-dev@gmail.com',
+          isDefault: true,
+          cookiesPresent: true,
+          lastUsedAt: '2026-11-27T04:05:00.000Z',
+          profileDir: '/Users/developer/Library/Application Support/gflow-cli/profile_work',
+        },
+        {
+          name: 'personal',
+          googleAccount: 'personal-lab@gmail.com',
+          isDefault: false,
+          cookiesPresent: true,
+          lastUsedAt: '2026-11-26T18:22:00.000Z',
+          profileDir: '/Users/developer/Library/Application Support/gflow-cli/profile_personal',
+        },
+      ],
+      defaultProfile: 'work',
+      verifications: {
+        work: {
+          verified: true,
+          account: 'work-dev@gmail.com',
+          checkedAt: '2026-11-27T04:05:10.000Z',
+          credits: 420,
+          creditsCheckedAt: '2026-11-27T04:05:12.000Z',
+        },
+        personal: {
+          verified: true,
+          account: 'personal-lab@gmail.com',
+          checkedAt: '2026-11-27T04:05:10.000Z',
+          credits: 85,
+          creditsCheckedAt: '2026-11-27T04:05:12.000Z',
+        },
+      },
+      busy: false,
+      activeOp: 'idle',
+      checkedAt: '2026-11-27T04:08:33.500Z',
     },
     isRefreshing: false,
     resolvedLanguage: 'zh-CN',
@@ -290,16 +337,26 @@ app.whenReady().then(async () => {
   ipcMain.handle('audit:clear', () => currentState);
   ipcMain.handle('shell:openExternal', () => undefined);
   ipcMain.handle('clipboard:writeText', () => undefined);
+  ipcMain.handle('gflow:refresh', () => currentState);
+  ipcMain.handle('gflow:use', () => currentState);
+  ipcMain.handle('gflow:status', () => currentState);
+  ipcMain.handle('gflow:credits', () => currentState);
+  ipcMain.handle('gflow:renew', () => currentState);
+  ipcMain.handle('gflow:loginStart', () => undefined);
+  ipcMain.handle('gflow:cancelOp', () => undefined);
+  ipcMain.handle('gflow:logout', () => currentState);
+  ipcMain.handle('gflow:openProfileFolder', () => undefined);
+  ipcMain.handle('gflow:clearFeedback', () => currentState);
 
   const win = new BrowserWindow({
-    width: 1140,
-    height: 820,
+    width: 1160,
+    height: 780,
     show: false,
     paintWhenInitiallyHidden: true,
     backgroundColor: '#0b0f19',
     title: 'Antigravity Account Manager',
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 16 },
+    trafficLightPosition: { x: 16, y: 19 },
     webPreferences: {
       offscreen: true,
       preload: path.join(ROOT_DIR, 'dist-electron', 'preload.cjs'),
@@ -340,19 +397,26 @@ app.whenReady().then(async () => {
   win.webContents.send('state:updated', currentState);
   await captureFrame(win, 'quick-add-auth.png');
 
-  // Close modal & switch to Settings tab
+  // Close modal & switch to gflow tab
   currentState = buildDemoSnapshot();
   win.webContents.send('state:updated', currentState);
   await win.webContents.executeJavaScript(`(() => {
     const tabs = document.querySelectorAll('[role="tablist"] button');
     if (tabs[1]) tabs[1].click();
   })()`);
+  await captureFrame(win, 'gflow.png');
+
+  // 3. Switch to Settings tab
+  await win.webContents.executeJavaScript(`(() => {
+    const tabs = document.querySelectorAll('[role="tablist"] button');
+    if (tabs[2]) tabs[2].click();
+  })()`);
   await captureFrame(win, 'settings.png');
 
   // 4. Switch to Audit Log tab
   await win.webContents.executeJavaScript(`(() => {
     const tabs = document.querySelectorAll('[role="tablist"] button');
-    if (tabs[2]) tabs[2].click();
+    if (tabs[3]) tabs[3].click();
   })()`);
   await captureFrame(win, 'audit-log.png');
 
