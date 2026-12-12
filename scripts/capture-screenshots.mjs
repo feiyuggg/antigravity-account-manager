@@ -52,6 +52,8 @@ function buildDemoSnapshot(overrides = {}) {
   const settings = {
     agyPathOverride: '',
     gflowPathOverride: '',
+    quotaRefreshMinutes: 0,
+    warmupSchedule: { 'five-hour': false, weekly: false },
     antigravityAppPath: '/Applications/Antigravity.app',
     profilesRootDir: '/Users/developer/.antigravity-accounts/profiles',
     defaultAuthMode: 'terminal-login',
@@ -226,6 +228,18 @@ function buildDemoSnapshot(overrides = {}) {
       checkedAt: '2026-11-27T04:08:33.500Z',
     },
     sessionStatuses,
+    quotaStatuses: {
+      'slot-system-1': {
+        updatedAt: new Date().toISOString(),
+        entries: [
+          { group: 'Gemini', window: 'five-hour', remainingPercent: 75 },
+          { group: 'Gemini', window: 'weekly', remainingPercent: 45 },
+        ],
+      },
+    },
+    isRefreshingQuotas: false,
+    warmupStatuses: {},
+    isWarmingUp: false,
     auditLog,
     workflowState: {
       kind: 'idle',
@@ -315,6 +329,9 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('state:get', () => currentState);
   ipcMain.handle('acp:refreshAll', () => currentState);
+  ipcMain.handle('quota:refresh', () => currentState);
+  ipcMain.handle('warmup:run', () => currentState);
+  ipcMain.handle('account:setDisabled', () => currentState);
   ipcMain.handle('acp:probeAccount', () => currentState);
   ipcMain.handle('account:save', () => currentState);
   ipcMain.handle('account:quickAdd', () => undefined);

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getMessages } from '../shared/i18n';
+import { QUOTA_REFRESH_INTERVALS } from '../shared/types';
 import type { AccountProfile, AccountSaveInput, AppSettings, ResolvedLanguage } from '../shared/types';
 import { DEFAULT_ANTIGRAVITY_APP_PATH } from './antigravityApp';
 import { getDefaultProfilesRootDir } from './envIsolation';
@@ -50,6 +51,13 @@ export function generateNextAccountDefaults(
   };
 }
 
+function normalizeWarmupSchedule(value: unknown): AppSettings['warmupSchedule'] {
+  const flags = value && typeof value === 'object' ? value as Partial<AppSettings['warmupSchedule']> : {};
+  // Migrate saved settings from the previous single-window selector.
+  return { 'five-hour': value === 'five-hour' || flags['five-hour'] === true,
+    weekly: value === 'weekly' || flags.weekly === true };
+}
+
 export function createDefaultSettings(): AppSettings {
   return {
     agyPathOverride: '',
@@ -57,6 +65,7 @@ export function createDefaultSettings(): AppSettings {
     antigravityAppPath: DEFAULT_ANTIGRAVITY_APP_PATH,
     profilesRootDir: getDefaultProfilesRootDir(),
     defaultAuthMode: 'terminal-login',
+    quotaRefreshMinutes: 0,
     extraLaunchArgs: '',
     postRestartCommand: '',
     postRestartCommands: [],
@@ -66,9 +75,14 @@ export function createDefaultSettings(): AppSettings {
     autoRestoreActiveAccount: true,
     syncGflowOnAccountSwitch: false,
     showTrayAccount: false,
+    warmupSchedule: normalizeWarmupSchedule(undefined),
     theme: 'system',
     language: 'auto',
   };
+}
+
+function normalizeQuotaInterval(value: number): number {
+  return QUOTA_REFRESH_INTERVALS.some((interval) => interval === value) ? value : 0;
 }
 
 function createDefaultStore(): StoreData {
@@ -113,6 +127,7 @@ export class ProfileStore {
         ...defaults,
         ...(parsed.settings ?? {}),
       };
+      mergedSettings.quotaRefreshMinutes = normalizeQuotaInterval(mergedSettings.quotaRefreshMinutes);
       let needsPersist = false;
       const migrations = {
         ...(parsed.migrations ?? {}),
@@ -147,6 +162,7 @@ export class ProfileStore {
       if (!Array.isArray(mergedSettings.postRestartCommands)) {
         mergedSettings.postRestartCommands = [];
       }
+      mergedSettings.warmupSchedule = normalizeWarmupSchedule(mergedSettings.warmupSchedule);
       return {
         data: {
           version: 1,
@@ -204,6 +220,10 @@ export class ProfileStore {
       throw new Error(msgs.emptyNicknameError);
     }
 
+    if (input.plan !== undefined && !['unknown', 'free', 'pro', 'ultra'].includes(input.plan)) {
+      throw new Error('Unsupported account plan');
+    }
+
     // Only one account can be bound to the shared system default environment
     if (input.isolationMode === 'system') {
       const existingSystem = this.data.accounts.find(
@@ -226,6 +246,7 @@ export class ProfileStore {
           color: input.color || existing.color,
           isolationMode: existing.isolationMode, // keep isolation mode immutable once created
           preferredAuthMode: input.preferredAuthMode,
+          plan: input.plan ?? existing.plan,
         };
         this.data.accounts[idx] = updated;
         this.persist();
@@ -241,6 +262,7 @@ export class ProfileStore {
       color: input.color || '#3b82f6',
       isolationMode: input.isolationMode,
       preferredAuthMode: input.preferredAuthMode,
+      plan: input.plan,
       createdAt: new Date().toISOString(),
     };
     this.data.accounts.push(created);
@@ -270,6 +292,20 @@ export class ProfileStore {
         };
       }
     }
+    this.persist();
+  }
+
+  setAccountDisabled(id: string, disabled: boolean): void {
+    const account = this.getAccount(id);
+    if (!account || Boolean(account.disabled) === disabled) return;
+    account.disabled = disabled || undefined;
+    this.persist();
+  }
+
+  markQuotaRestriction(id: string, restricted: boolean): void {
+    const account = this.getAccount(id);
+    if (!account || Boolean(account.quotaRestricted) === restricted) return;
+    account.quotaRestricted = restricted || undefined;
     this.persist();
   }
 
@@ -318,7 +354,9 @@ export class ProfileStore {
     this.data.settings = {
       ...this.data.settings,
       ...partial,
+      warmupSchedule: normalizeWarmupSchedule(partial.warmupSchedule ?? this.data.settings.warmupSchedule),
     };
+    this.data.settings.quotaRefreshMinutes = normalizeQuotaInterval(this.data.settings.quotaRefreshMinutes);
     this.persist();
     return { ...this.data.settings };
   }

@@ -1,9 +1,22 @@
+import type { QuotaEntry } from './quotaEntry';
+export type { QuotaEntry } from './quotaEntry';
+
 export type AuthMode = 'terminal-login' | 'oauth-personal' | 'oauth-business';
 
 export type IsolationMode = 'isolated' | 'system';
 
 export type LanguageSetting = 'auto' | 'zh-CN' | 'en';
 export type ResolvedLanguage = 'zh-CN' | 'en';
+
+export const QUOTA_REFRESH_INTERVALS = [0, 15, 30, 60, 120] as const;
+
+export type AccountPlan = 'unknown' | 'free' | 'pro' | 'ultra';
+
+export interface QuotaStatus {
+  entries: QuotaEntry[];
+  updatedAt?: string;
+  error?: 'unavailable' | 'restricted';
+}
 
 export interface AccountProfile {
   id: string;
@@ -13,7 +26,10 @@ export interface AccountProfile {
   color: string;
   isolationMode: IsolationMode;
   preferredAuthMode: AuthMode;
+  plan?: AccountPlan;
   createdAt: string;
+  quotaRestricted?: boolean;
+  disabled?: boolean;
   lastVerifiedAt?: string;
   lastSwitchedAt?: string;
 }
@@ -51,10 +67,17 @@ export interface RuntimeInfo {
   error?: string;
 }
 
+export type WarmupScheduleSettings = Record<QuotaEntry['window'], boolean>;
+
+export interface WarmupStatus {
+  state: 'running' | 'ready' | 'failed' | 'restricted';
+  checkedAt: string;
+}
+
 export interface AuditEntry {
   id: string;
   timestamp: string;
-  source: 'ACP_RPC' | 'ACP_TERMINAL' | 'ENV_ISOLATION' | 'APP_LIFECYCLE' | 'GFLOW_CLI';
+  source: 'ACP_RPC' | 'ACP_TERMINAL' | 'ENV_ISOLATION' | 'APP_LIFECYCLE' | 'GFLOW_CLI' | 'CLI_QUOTA';
   operation: string;
   status: 'ok' | 'error' | 'running';
   durationMs?: number;
@@ -169,6 +192,7 @@ export interface AppSettings {
   antigravityAppPath: string;
   profilesRootDir: string;
   defaultAuthMode: AuthMode;
+  quotaRefreshMinutes: number;
   extraLaunchArgs: string;
   postRestartCommand: string;
   postRestartCommands: PostRestartCommandItem[];
@@ -178,6 +202,7 @@ export interface AppSettings {
   autoRestoreActiveAccount: boolean;
   syncGflowOnAccountSwitch?: boolean;
   showTrayAccount: boolean;
+  warmupSchedule: WarmupScheduleSettings;
   theme: 'system' | 'dark' | 'light';
   language: LanguageSetting;
 }
@@ -216,11 +241,15 @@ export interface AppStateSnapshot {
   runtimeInfo: RuntimeInfo | null;
   appStatus: AntigravityAppStatus | null;
   sessionStatuses: Record<string, ProfileSessionStatus>;
+  warmupStatuses: Record<string, WarmupStatus>;
+  isWarmingUp: boolean;
   auditLog: AuditEntry[];
   workflowState: WorkflowState;
   updateState: UpdateState;
   gflowState: GflowState;
   isRefreshing: boolean;
+  isRefreshingQuotas: boolean;
+  quotaStatuses: Record<string, QuotaStatus>;
   resolvedLanguage: ResolvedLanguage;
   systemLocale: string;
 }
@@ -233,6 +262,7 @@ export interface AccountSaveInput {
   color: string;
   isolationMode: IsolationMode;
   preferredAuthMode: AuthMode;
+  plan?: AccountPlan;
 }
 
 export interface LoginStartInput {
