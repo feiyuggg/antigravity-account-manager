@@ -245,6 +245,7 @@ export function resolveCliBinary(options: {
 export function resolveAgyBinary(overridePath?: string): string | null {
   return resolveCliBinary({
     binaryNames: process.platform === 'win32' ? ['agy.exe', 'agy.cmd', 'agy.bat', 'agy'] : ['agy'],
+    extraUnixCandidates: [path.join(os.homedir(), '.gemini', 'bin', 'agy')],
     extraWinDirs: (localAppData) => [
       path.join(localAppData, 'Programs', 'Antigravity', 'resources', 'app', 'bin'),
       path.join(localAppData, 'Antigravity'),

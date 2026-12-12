@@ -853,11 +853,11 @@ async function refreshAll(): Promise<AppStateSnapshot> {
   if (isRefreshing) {
     return getSnapshotState();
   }
+  const settings = store.getSettings();
   isRefreshing = true;
   broadcastState();
 
   try {
-    const settings = store.getSettings();
     const agyPath = resolveAgyBinary(settings.agyPathOverride);
     const [agyVersion, rawAppStatus] = await Promise.all([
       agyPath ? getAgyVersion(agyPath) : Promise.resolve(null),
@@ -869,7 +869,7 @@ async function refreshAll(): Promise<AppStateSnapshot> {
       platform: process.platform,
       agyPath,
       agyVersion,
-      acpServerVersion: runtimeInfo?.acpServerVersion ?? null,
+      acpServerVersion: runtimeInfo?.agyPath === agyPath ? runtimeInfo.acpServerVersion : null,
       realHome: os.homedir(),
       profilesRootDir: settings.profilesRootDir,
       checkedAt: new Date().toISOString(),
@@ -886,12 +886,13 @@ async function refreshAll(): Promise<AppStateSnapshot> {
       });
     }
     await gflowPromise;
-
-    return getSnapshotState();
   } finally {
     isRefreshing = false;
     broadcastState();
   }
+  // A path saved during the startup refresh must also take effect.
+  if (settings.agyPathOverride !== store.getSettings().agyPathOverride) return refreshAll();
+  return getSnapshotState();
 }
 
 async function probeSingleAccount(accountId: string): Promise<AppStateSnapshot> {
@@ -2764,6 +2765,10 @@ function registerIpcHandlers(): void {
           onAudit: recordAudit,
         });
       });
+    }
+    if (partial.agyPathOverride !== undefined &&
+        (previous.agyPathOverride !== updated.agyPathOverride || !runtimeInfo?.agyPath)) {
+      return refreshAll();
     }
     if (partial.gflowPathOverride !== undefined) {
       await refreshGflowState({ keepFeedback: true });

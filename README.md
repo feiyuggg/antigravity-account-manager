@@ -152,7 +152,7 @@ flowchart LR
 
 ## Quick Start
 
-1. **Prerequisites**: Install Google Antigravity and the official `agy` CLI (typically at `~/.local/bin/agy` or via your package manager; configurable inside **Isolation & Settings**).
+1. **Prerequisites**. Install Google Antigravity and the official `agy` CLI. On macOS and Linux, the manager checks `~/.local/bin/agy` and `~/.gemini/bin/agy` even when launched without a shell. For a custom installation, enter the full path to the executable in **Settings**. Clear the field and save to restore automatic detection.
 2. **Adopt Current Login (Optional)**: If an Antigravity account is already signed in on your machine, click **Adopt Current System Login as Slot #1** to preserve it safely.
 3. **Add New Accounts**: Click **One-Click Add Account (Browser Auth)** in the top bar. The app initializes a fresh isolated environment, launches `agy acp` browser OAuth, and auto-detects the signed-in email.
 4. **Switch Anytime**: Click **Switch & Restart Antigravity** on any slot card (or select a slot from the tray menu). Antigravity gracefully restarts into that slot's isolated environment without requiring re-login.
