@@ -62,6 +62,26 @@ describe('ProfileStore', () => {
     }
   });
 
+  it('preserves v1.3.0 gflow preferences when enabling quotas and warm-up', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-mgr-gflow-store-'));
+    const file = path.join(dir, 'profiles.json');
+    try {
+      const settings = { gflowPathOverride: '/custom/gflow', syncGflowOnAccountSwitch: true };
+      fs.writeFileSync(file, JSON.stringify({ version: 1, settings }));
+      const store = new ProfileStore(file);
+      expect(store.getSettings()).toMatchObject({
+        ...settings,
+        quotaRefreshMinutes: 0,
+        warmupSchedule: { 'five-hour': false, weekly: false },
+      });
+      const changes = { quotaRefreshMinutes: 30, warmupSchedule: { 'five-hour': true, weekly: false } };
+      store.updateSettings(changes);
+      expect(new ProfileStore(file).getSettings()).toMatchObject({ ...settings, ...changes });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('migrates the single warm-up window and persists account opt-outs independently', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-mgr-warmup-store-'));
     const file = path.join(dir, 'profiles.json');

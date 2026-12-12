@@ -7,7 +7,7 @@
   </p>
   <p>
     <a href="https://github.com/feiyuggg/antigravity-account-manager/releases/latest">
-      <img src="https://img.shields.io/badge/release-v1.2.5-2563eb?style=flat-square" alt="Latest Release v1.2.5" />
+      <img src="https://img.shields.io/badge/release-v1.3.0-2563eb?style=flat-square" alt="Latest Release v1.3.0" />
     </a>
     <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-0f172a?style=flat-square" alt="macOS | Windows | Linux" />
     <img src="https://img.shields.io/badge/auth-official%20agy%20acp-10b981?style=flat-square" alt="Official agy acp" />
@@ -29,7 +29,7 @@
 </div>
 
 > [!TIP]
-> **Download the latest release (`v1.2.5`)**: visit [GitHub Releases (Latest)](https://github.com/feiyuggg/antigravity-account-manager/releases/latest), browse [All Releases](https://github.com/feiyuggg/antigravity-account-manager/releases), or jump directly to the [platform download table](#download).
+> **Download the latest release (`v1.3.0`)**: visit [GitHub Releases (Latest)](https://github.com/feiyuggg/antigravity-account-manager/releases/latest), browse [All Releases](https://github.com/feiyuggg/antigravity-account-manager/releases), or jump directly to the [platform download table](#download).
 
 Antigravity Account Manager lets you switch between multiple Google Antigravity accounts in one click **without signing in again every time**. It isolates each account's OS-specific runtime environment (macOS `HOME` / `CFFIXED_USER_HOME` + dedicated Keychain, Windows `USERPROFILE` / `APPDATA` / `LOCALAPPDATA`, Linux `HOME` / `XDG_*`), authenticates exclusively via the official `agy acp` CLI, and seamlessly preserves your conversation history, projects, MCP configs, skills, and plugins across slots.
 
@@ -43,9 +43,9 @@ Antigravity Account Manager lets you switch between multiple Google Antigravity 
   <sub><strong>Account Overview & Environment Isolation</strong> — Monitor active runtime status, adopt existing logins, and switch slots with one click.</sub>
 </p>
 
-| Browser ACP Auth & Email Detection | Launch Flags, Hooks & Shared Data | ACP & Isolation Audit Log |
-| :---: | :---: | :---: |
-| ![One-Click Browser ACP Auth](./docs/screenshots/quick-add-auth.png) | ![Launch Flags and Hooks](./docs/screenshots/settings.png) | ![ACP Audit Log](./docs/screenshots/audit-log.png) |
+| Browser ACP Auth & Email Detection | gflow Switcher & Credits Check | Launch Flags, Hooks & Shared Data | ACP & Isolation Audit Log |
+| :---: | :---: | :---: | :---: |
+| ![One-Click Browser ACP Auth](./docs/screenshots/quick-add-auth.png) | ![gflow Profile Switcher & Credits](./docs/screenshots/gflow.png) | ![Launch Flags and Hooks](./docs/screenshots/settings.png) | ![ACP Audit Log](./docs/screenshots/audit-log.png) |
 
 ---
 
@@ -84,6 +84,16 @@ Antigravity Account Manager lets you switch between multiple Google Antigravity 
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <h3>Integrated <code>gflow</code> Switcher &amp; Credits Check</h3>
+      Dedicated <strong>gflow</strong> tab &amp; tray submenu backed exclusively by official <code>gflow auth</code> and <code>gflow credits</code> CLI commands: switch default profiles (CLI + MCP immediately updated), verify or headlessly renew sessions, view remaining credits per account and total checked balance, and optionally auto-sync matching Google emails when switching Antigravity accounts.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Clean Spacious UI &amp; Proxy/Cert Resilience</h3>
+      Centered macOS frosted-glass titlebar, 2-column responsive card grid with aligned badges, and automatic cleanup of stale/dead parent proxy certificate environment variables (preserving real user proxies and valid CAs).
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <h3>Minimal Tray & Full Audit Log</h3>
       Uses an icon-only tray indicator by default to avoid notch menu-bar crowding, with an optional fixed-width slot badge (<code>#1</code> / <code>#2</code>). Every <code>agy acp</code> RPC call, isolation prep step, and hook execution is recorded with timings in the built-in Audit Log.
     </td>
@@ -98,16 +108,16 @@ Antigravity Account Manager lets you switch between multiple Google Antigravity 
 
 ## Download
 
-Browse the [Latest Release (`v1.2.5`)](https://github.com/feiyuggg/antigravity-account-manager/releases/latest), view the [`v1.2.5` Release Notes](https://github.com/feiyuggg/antigravity-account-manager/releases/tag/v1.2.5), check [All Releases](https://github.com/feiyuggg/antigravity-account-manager/releases), or download directly below:
+Browse the [Latest Release (`v1.3.0`)](https://github.com/feiyuggg/antigravity-account-manager/releases/latest), view the [`v1.3.0` Release Notes](https://github.com/feiyuggg/antigravity-account-manager/releases/tag/v1.3.0), check [All Releases](https://github.com/feiyuggg/antigravity-account-manager/releases), or download directly below:
 
 | Platform / Architecture | Package | Notes |
 | :--- | :--- | :--- |
-| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.2.5-macOS-arm64.dmg](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/Antigravity-Account-Manager-1.2.5-macOS-arm64.dmg) | Recommended — open and drag to `Applications` |
-| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.2.5-macOS-arm64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/Antigravity-Account-Manager-1.2.5-macOS-arm64.zip) | Portable archive, extract and run |
-| **Windows** (`x64` Portable) | [Antigravity-Account-Manager-1.2.5-Windows-x64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/Antigravity-Account-Manager-1.2.5-Windows-x64.zip) | Extract and run `Antigravity Account Manager.exe` |
-| **Linux** (`x64` / x86_64) | [Antigravity-Account-Manager-1.2.5-Linux-x64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/Antigravity-Account-Manager-1.2.5-Linux-x64.tar.gz) | Extract, run `./antigravity-account-manager` (optional `./install-desktop.sh`) |
-| **Linux** (`arm64`) | [Antigravity-Account-Manager-1.2.5-Linux-arm64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/Antigravity-Account-Manager-1.2.5-Linux-arm64.tar.gz) | Extract, run `./antigravity-account-manager` (optional `./install-desktop.sh`) |
-| **Checksums** | [SHA256SUMS.txt](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.2.5/SHA256SUMS.txt) | `SHA-256` verification manifest |
+| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.3.0-macOS-arm64.dmg](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-macOS-arm64.dmg) | Recommended — open and drag to `Applications` |
+| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.3.0-macOS-arm64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-macOS-arm64.zip) | Portable archive, extract and run |
+| **Windows** (`x64` Portable) | [Antigravity-Account-Manager-1.3.0-Windows-x64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-Windows-x64.zip) | Extract and run `Antigravity Account Manager.exe` |
+| **Linux** (`x64` / x86_64) | [Antigravity-Account-Manager-1.3.0-Linux-x64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-Linux-x64.tar.gz) | Extract, run `./antigravity-account-manager` (optional `./install-desktop.sh`) |
+| **Linux** (`arm64`) | [Antigravity-Account-Manager-1.3.0-Linux-arm64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-Linux-arm64.tar.gz) | Extract, run `./antigravity-account-manager` (optional `./install-desktop.sh`) |
+| **Checksums** | [SHA256SUMS.txt](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/SHA256SUMS.txt) | `SHA-256` verification manifest |
 
 <details>
 <summary>First-launch OS security prompts (macOS / Windows / Linux)</summary>

@@ -77,11 +77,77 @@ export interface WarmupStatus {
 export interface AuditEntry {
   id: string;
   timestamp: string;
-  source: 'ACP_RPC' | 'ACP_TERMINAL' | 'ENV_ISOLATION' | 'APP_LIFECYCLE' | 'CLI_QUOTA';
+  source: 'ACP_RPC' | 'ACP_TERMINAL' | 'ENV_ISOLATION' | 'APP_LIFECYCLE' | 'GFLOW_CLI' | 'CLI_QUOTA';
   operation: string;
   status: 'ok' | 'error' | 'running';
   durationMs?: number;
   detail?: string;
+}
+
+export type GflowBrowserStrategy = 'auto' | 'chrome' | 'internal';
+
+export type GflowOpKind =
+  | 'idle'
+  | 'list'
+  | 'use'
+  | 'status'
+  | 'credits'
+  | 'renew'
+  | 'login'
+  | 'logout';
+
+export interface GflowProfile {
+  name: string;
+  googleAccount?: string;
+  isDefault: boolean;
+  cookiesPresent: boolean;
+  lastUsedAt?: string;
+  profileDir?: string;
+}
+
+export interface GflowProfileVerification {
+  verified: boolean;
+  account?: string;
+  message?: string;
+  checkedAt: string;
+  credits?: number | null;
+  subscriptionCredits?: number | null;
+  tier?: string | null;
+  creditsCheckedAt?: string;
+  creditsError?: string;
+}
+
+export interface GflowCreditsEntry {
+  profile: string;
+  status: 'ok' | 'error';
+  authenticated: boolean;
+  email?: string;
+  credits: number | null;
+  subscriptionCredits: number | null;
+  tier?: string | null;
+  error?: string;
+}
+
+export interface GflowState {
+  installed: boolean;
+  binaryPath: string | null;
+  version: string | null;
+  profiles: GflowProfile[];
+  defaultProfile: string | null;
+  verifications: Record<string, GflowProfileVerification>;
+  busy: boolean;
+  activeOp: GflowOpKind;
+  activeProfile?: string;
+  message?: string;
+  output?: string;
+  error?: string;
+  checkedAt?: string;
+}
+
+export interface GflowLoginInput {
+  profile: string;
+  browser?: GflowBrowserStrategy;
+  account?: string;
 }
 
 export interface PostRestartCommandItem {
@@ -122,6 +188,7 @@ export interface UpdateState {
 
 export interface AppSettings {
   agyPathOverride: string;
+  gflowPathOverride?: string;
   antigravityAppPath: string;
   profilesRootDir: string;
   defaultAuthMode: AuthMode;
@@ -133,6 +200,7 @@ export interface AppSettings {
   shareGlobalCustomizations: boolean;
   symlinkShellConfig: boolean;
   autoRestoreActiveAccount: boolean;
+  syncGflowOnAccountSwitch?: boolean;
   showTrayAccount: boolean;
   warmupSchedule: WarmupScheduleSettings;
   theme: 'system' | 'dark' | 'light';
@@ -178,6 +246,7 @@ export interface AppStateSnapshot {
   auditLog: AuditEntry[];
   workflowState: WorkflowState;
   updateState: UpdateState;
+  gflowState: GflowState;
   isRefreshing: boolean;
   isRefreshingQuotas: boolean;
   quotaStatuses: Record<string, QuotaStatus>;

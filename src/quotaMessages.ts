@@ -45,8 +45,6 @@ const en = {
   disabled: 'Off',
   everyMinutes: (minutes: number) => `Every ${minutes} min`,
   saveIntervalFailed: 'Could not save the quota refresh interval.',
-  isolation: 'Uses official agy acp authentication and isolated profile directories.',
-  audit: 'Records agy acp invocations, environment setup, and Antigravity lifecycle events.',
 };
 
 const zh: typeof en = {
@@ -90,8 +88,6 @@ const zh: typeof en = {
   disabled: '关闭',
   everyMinutes: (minutes) => `每 ${minutes} 分钟`,
   saveIntervalFailed: '保存额度刷新间隔失败。',
-  isolation: '使用官方 agy acp 认证与独立的账号目录。',
-  audit: '记录 agy acp 调用、环境配置与 Antigravity 的运行事件。',
 };
 
 export function getQuotaMessages(lang: ResolvedLanguage) {
