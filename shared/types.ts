@@ -54,7 +54,7 @@ export interface RuntimeInfo {
 export interface AuditEntry {
   id: string;
   timestamp: string;
-  source: 'ACP_RPC' | 'ACP_TERMINAL' | 'ENV_ISOLATION' | 'APP_LIFECYCLE' | 'GFLOW_CLI';
+  source: 'ACP_RPC' | 'ACP_TERMINAL' | 'ENV_ISOLATION' | 'APP_LIFECYCLE' | 'GFLOW_CLI' | 'AGY_CLI';
   operation: string;
   status: 'ok' | 'error' | 'running';
   durationMs?: number;
@@ -127,6 +127,70 @@ export interface GflowLoginInput {
   account?: string;
 }
 
+export type AgyCliOpKind =
+  | 'idle'
+  | 'refresh'
+  | 'switch'
+  | 'status'
+  | 'usage'
+  | 'install_hook'
+  | 'uninstall_hook';
+
+export interface AgyCliUsageBucket {
+  id: string;
+  name: string;
+  window?: string;
+  remainingFraction: number;
+  resetTime?: string;
+  description?: string;
+}
+
+export interface AgyCliUsageGroup {
+  name: string;
+  description?: string;
+  buckets: AgyCliUsageBucket[];
+}
+
+export interface AgyCliAccountStatus {
+  accountId: string;
+  authenticated: boolean;
+  email?: string;
+  authMethod?: string;
+  statusMessage?: string;
+  checkedAt: string;
+  error?: string;
+  usageGroups?: AgyCliUsageGroup[];
+  usageSummaryText?: string;
+  usageCheckedAt?: string;
+  usageError?: string;
+}
+
+export interface AgyCliShellHookStatus {
+  installed: boolean;
+  shell: 'zsh' | 'bash' | 'powershell' | 'unknown';
+  rcFilePath: string | null;
+  rcFilesUpdated: string[];
+  hookScriptPath: string;
+  envFilePath: string;
+  needsReloadHint?: boolean;
+}
+
+export interface AgyCliState {
+  installed: boolean;
+  binaryPath: string | null;
+  version: string | null;
+  activeAccountId: string | null;
+  shellHook: AgyCliShellHookStatus;
+  statuses: Record<string, AgyCliAccountStatus>;
+  busy: boolean;
+  activeOp: AgyCliOpKind;
+  targetAccountId?: string;
+  message?: string;
+  output?: string;
+  error?: string;
+  checkedAt?: string;
+}
+
 export interface PostRestartCommandItem {
   id: string;
   name: string;
@@ -177,6 +241,7 @@ export interface AppSettings {
   symlinkShellConfig: boolean;
   autoRestoreActiveAccount: boolean;
   syncGflowOnAccountSwitch?: boolean;
+  syncCliOnAccountSwitch?: boolean;
   showTrayAccount: boolean;
   theme: 'system' | 'dark' | 'light';
   language: LanguageSetting;
@@ -220,6 +285,7 @@ export interface AppStateSnapshot {
   workflowState: WorkflowState;
   updateState: UpdateState;
   gflowState: GflowState;
+  agyCliState: AgyCliState;
   isRefreshing: boolean;
   resolvedLanguage: ResolvedLanguage;
   systemLocale: string;

@@ -444,6 +444,20 @@ export function SettingsView({
 
         <div className="card setting-row">
           <div className="setting-info">
+            <div className="setting-title">{s.syncCliTitle}</div>
+            <div className="setting-desc">{s.syncCliDesc}</div>
+          </div>
+          <ToggleSwitch
+            checked={Boolean(settings.syncCliOnAccountSwitch)}
+            onChange={(checked) =>
+              void onUpdateSettings({ syncCliOnAccountSwitch: checked })
+            }
+            label={settings.syncCliOnAccountSwitch ? s.enabled : s.disabled}
+          />
+        </div>
+
+        <div className="card setting-row">
+          <div className="setting-info">
             <div className="setting-title">{s.syncGflowTitle}</div>
             <div className="setting-desc">{s.syncGflowDesc}</div>
           </div>

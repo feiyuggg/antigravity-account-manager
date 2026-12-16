@@ -76,6 +76,7 @@ function buildDemoSnapshot(overrides = {}) {
     symlinkShellConfig: true,
     autoRestoreActiveAccount: true,
     syncGflowOnAccountSwitch: true,
+    syncCliOnAccountSwitch: true,
     showTrayAccount: false,
     theme: 'dark',
     language: 'zh-CN',
@@ -132,6 +133,24 @@ function buildDemoSnapshot(overrides = {}) {
   };
 
   const auditLog = [
+    {
+      id: 'audit-10',
+      timestamp: '2026-11-27T04:08:38.210Z',
+      source: 'AGY_CLI',
+      operation: 'agy usage --json (studio-dev@workspace.io)',
+      status: 'ok',
+      durationMs: 640,
+      detail: 'Gemini 2.5 Pro: 68% remaining · Weekly Pool: 44% remaining',
+    },
+    {
+      id: 'audit-9',
+      timestamp: '2026-11-27T04:08:37.120Z',
+      source: 'AGY_CLI',
+      operation: 'switch active CLI slot (studio-dev@workspace.io)',
+      status: 'ok',
+      durationMs: 42,
+      detail: 'Updated active-cli-env.sh -> isolated profile (shell hook active)',
+    },
     {
       id: 'audit-8',
       timestamp: '2026-11-27T04:08:36.420Z',
@@ -234,9 +253,103 @@ function buildDemoSnapshot(overrides = {}) {
     },
     updateState: {
       phase: 'idle',
-      currentVersion: '1.3.0',
+      currentVersion: '1.4.0',
       releaseUrl: 'https://github.com/feiyuggg/antigravity-account-manager/releases',
       message: '',
+    },
+    agyCliState: {
+      installed: true,
+      binaryPath: '/Users/developer/.local/bin/agy',
+      version: '1.18.4',
+      activeAccountId: '8f4a92c1-3b7e-4d12-9a50-6c18e2f09b34',
+      shellHook: {
+        installed: true,
+        shell: 'zsh',
+        rcFilePath: '/Users/developer/.zshrc',
+        rcFilesUpdated: ['/Users/developer/.zshrc'],
+        hookScriptPath: '/Users/developer/.antigravity-accounts/profiles/cli/shell-hook.sh',
+        envFilePath: '/Users/developer/.antigravity-accounts/profiles/cli/active-cli-env.sh',
+        needsReloadHint: false,
+      },
+      statuses: {
+        'slot-system-1': {
+          accountId: 'slot-system-1',
+          authenticated: true,
+          email: 'personal@example.com',
+          authMethod: 'Google OAuth',
+          statusMessage: 'Signed in as personal@example.com (Google OAuth).',
+          checkedAt: '2026-11-27T04:06:10.000Z',
+          usageGroups: [
+            {
+              name: 'Gemini Models',
+              description: 'Official agy usage --json quota buckets',
+              buckets: [
+                {
+                  id: 'gemini-5h',
+                  name: 'Gemini 2.5 Pro',
+                  window: '5h',
+                  remainingFraction: 0.92,
+                  resetTime: '3h 40m',
+                },
+                {
+                  id: 'gemini-weekly',
+                  name: 'Weekly Pool',
+                  window: '7d',
+                  remainingFraction: 0.81,
+                  resetTime: '4d 12h',
+                },
+              ],
+            },
+          ],
+          usageSummaryText: 'Gemini 2.5 Pro: 92% · Weekly Pool: 81%',
+          usageCheckedAt: '2026-11-27T04:06:14.000Z',
+        },
+        '8f4a92c1-3b7e-4d12-9a50-6c18e2f09b34': {
+          accountId: '8f4a92c1-3b7e-4d12-9a50-6c18e2f09b34',
+          authenticated: true,
+          email: 'studio-dev@workspace.io',
+          authMethod: 'Google OAuth',
+          statusMessage: 'Signed in as studio-dev@workspace.io (Google OAuth).',
+          checkedAt: '2026-11-27T04:08:37.000Z',
+          usageGroups: [
+            {
+              name: 'Gemini Models',
+              description: 'Official agy usage --json quota buckets',
+              buckets: [
+                {
+                  id: 'gemini-5h',
+                  name: 'Gemini 2.5 Pro',
+                  window: '5h',
+                  remainingFraction: 0.68,
+                  resetTime: '2h 15m',
+                },
+                {
+                  id: 'gemini-weekly',
+                  name: 'Weekly Pool',
+                  window: '7d',
+                  remainingFraction: 0.44,
+                  resetTime: '3d 6h',
+                },
+              ],
+            },
+          ],
+          usageSummaryText: 'Gemini 2.5 Pro: 68% · Weekly Pool: 44%',
+          usageCheckedAt: '2026-11-27T04:08:38.000Z',
+        },
+        'c31e4d07-91a2-4c88-b201-7f4e9012ad88': {
+          accountId: 'c31e4d07-91a2-4c88-b201-7f4e9012ad88',
+          authenticated: true,
+          email: 'research-lab@example.org',
+          authMethod: 'Google Workspace',
+          statusMessage: 'Signed in as research-lab@example.org (Google Workspace).',
+          checkedAt: '2026-11-27T03:45:00.000Z',
+          usageSummaryText: 'Google Workspace Team quota active (organization-managed).',
+          usageCheckedAt: '2026-11-27T03:45:04.000Z',
+        },
+      },
+      busy: false,
+      activeOp: 'idle',
+      checkedAt: '2026-11-27T04:08:38.000Z',
     },
     gflowState: {
       installed: true,
@@ -347,6 +460,17 @@ app.whenReady().then(async () => {
   ipcMain.handle('gflow:logout', () => currentState);
   ipcMain.handle('gflow:openProfileFolder', () => undefined);
   ipcMain.handle('gflow:clearFeedback', () => currentState);
+  ipcMain.handle('agyCli:refresh', () => currentState);
+  ipcMain.handle('agyCli:use', () => currentState);
+  ipcMain.handle('agyCli:status', () => currentState);
+  ipcMain.handle('agyCli:usage', () => currentState);
+  ipcMain.handle('agyCli:installHook', () => currentState);
+  ipcMain.handle('agyCli:uninstallHook', () => currentState);
+  ipcMain.handle('agyCli:clearFeedback', () => currentState);
+  ipcMain.handle(
+    'agyCli:getLaunchCommand',
+    () => `HOME='${profileHome2}' CFFIXED_USER_HOME='${profileHome2}' '/Users/developer/.local/bin/agy'`,
+  );
 
   const win = new BrowserWindow({
     width: 1160,
@@ -397,26 +521,33 @@ app.whenReady().then(async () => {
   win.webContents.send('state:updated', currentState);
   await captureFrame(win, 'quick-add-auth.png');
 
-  // Close modal & switch to gflow tab
+  // Close modal & switch to agy CLI tab
   currentState = buildDemoSnapshot();
   win.webContents.send('state:updated', currentState);
   await win.webContents.executeJavaScript(`(() => {
     const tabs = document.querySelectorAll('[role="tablist"] button');
     if (tabs[1]) tabs[1].click();
   })()`);
-  await captureFrame(win, 'gflow.png');
+  await captureFrame(win, 'agy-cli.png');
 
-  // 3. Switch to Settings tab
+  // 3. Switch to gflow tab
   await win.webContents.executeJavaScript(`(() => {
     const tabs = document.querySelectorAll('[role="tablist"] button');
     if (tabs[2]) tabs[2].click();
   })()`);
-  await captureFrame(win, 'settings.png');
+  await captureFrame(win, 'gflow.png');
 
-  // 4. Switch to Audit Log tab
+  // 4. Switch to Settings tab
   await win.webContents.executeJavaScript(`(() => {
     const tabs = document.querySelectorAll('[role="tablist"] button');
     if (tabs[3]) tabs[3].click();
+  })()`);
+  await captureFrame(win, 'settings.png');
+
+  // 5. Switch to Audit Log tab
+  await win.webContents.executeJavaScript(`(() => {
+    const tabs = document.querySelectorAll('[role="tablist"] button');
+    if (tabs[4]) tabs[4].click();
   })()`);
   await captureFrame(win, 'audit-log.png');
 

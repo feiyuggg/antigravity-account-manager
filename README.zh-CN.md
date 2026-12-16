@@ -7,7 +7,7 @@
   </p>
   <p>
     <a href="https://github.com/feiyuggg/antigravity-account-manager/releases/latest">
-      <img src="https://img.shields.io/badge/release-v1.3.0-2563eb?style=flat-square" alt="Latest Release v1.3.0" />
+      <img src="https://img.shields.io/badge/release-v1.4.0-2563eb?style=flat-square" alt="Latest Release v1.4.0" />
     </a>
     <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-0f172a?style=flat-square" alt="macOS | Windows | Linux" />
     <img src="https://img.shields.io/badge/auth-official%20agy%20acp-10b981?style=flat-square" alt="Official agy acp" />
@@ -29,9 +29,9 @@
 </div>
 
 > [!TIP]
-> **立即下载最新版本（`v1.3.0`）**：前往 [GitHub Releases 最新版本页面](https://github.com/feiyuggg/antigravity-account-manager/releases/latest)、查看 [全部历史版本](https://github.com/feiyuggg/antigravity-account-manager/releases)，或直接跳转至下方 [全平台下载表格](#下载与安装)。
+> **立即下载最新版本（`v1.4.0`）**：前往 [GitHub Releases 最新版本页面](https://github.com/feiyuggg/antigravity-account-manager/releases/latest)、查看 [全部历史版本](https://github.com/feiyuggg/antigravity-account-manager/releases)，或直接跳转至下方 [全平台下载表格](#下载与安装)。
 
-专为 Google Antigravity 打造的**跨平台多账号免重登切换工具**。通过按平台隔离每个账号的运行环境目录（macOS 含 `HOME` / `CFFIXED_USER_HOME` 与独立 Keychain，Windows 含独立 `USERPROFILE` / `APPDATA` / `LOCALAPPDATA`，Linux 含独立 `HOME` / `XDG_*`），并严格调用官方 `agy acp` 认证流程，让你随时一键切换账号并重启 Antigravity，**无需反复登录**，同时无缝保留历史对话、项目、MCP 配置、技能与扩展插件。
+专为 Google Antigravity 桌面端与 `agy` CLI 打造的**跨平台多账号免重登切换工具**。通过按平台隔离每个账号的运行环境目录（macOS 含 `HOME` / `CFFIXED_USER_HOME` 与独立 Keychain，Windows 含独立 `USERPROFILE` / `APPDATA` / `LOCALAPPDATA`，Linux 含独立 `HOME` / `XDG_*`），并严格调用未经修改的官方 `agy` CLI（`agy acp`、`agy login --status`、`agy usage --json`、`agy`），让你随时一键切换桌面端或终端 CLI 账号，**无需反复登录**，同时无缝保留历史对话、项目、MCP 配置、技能与扩展插件。
 
 ---
 
@@ -43,9 +43,13 @@
   <sub><strong>账号总览与环境变量隔离</strong> — 实时监测运行环境状态、一键纳管主号，并支持单卡一键切号重启。</sub>
 </p>
 
-| 一键浏览器 ACP 认证与自动识别邮箱 | gflow 多账号切换与点数查询 | 启动参数、多插件联动与数据共享设置 | 透明可核查的 ACP 审计日志 |
-| :---: | :---: | :---: | :---: |
-| ![一键浏览器 ACP 认证](./docs/screenshots/quick-add-auth.png) | ![gflow 多账号切换与点数查询](./docs/screenshots/gflow.png) | ![隔离与设置](./docs/screenshots/settings.png) | ![ACP 审计日志](./docs/screenshots/audit-log.png) |
+| 一键切换 `agy` CLI 与官方额度查询 | gflow 多账号切换与点数查询 |
+| :---: | :---: |
+| ![一键切换 agy CLI 与官方额度查询](./docs/screenshots/agy-cli.png) | ![gflow 多账号切换与点数查询](./docs/screenshots/gflow.png) |
+
+| 一键浏览器 ACP 认证与自动识别邮箱 | 启动参数、多插件联动与数据共享设置 | 透明可核查的 ACP 审计日志 |
+| :---: | :---: | :---: |
+| ![一键浏览器 ACP 认证](./docs/screenshots/quick-add-auth.png) | ![隔离与设置](./docs/screenshots/settings.png) | ![ACP 审计日志](./docs/screenshots/audit-log.png) |
 
 ---
 
@@ -60,6 +64,16 @@
     <td width="50%" valign="top">
       <h3>纯正 <code>agy acp</code> 认证与自动识别邮箱</h3>
       点击<strong>「一键添加账号（浏览器认证）」</strong>直接通过官方 <code>agy acp</code> 拉起 OAuth 流程（同时支持 <code>agy acp --login</code> 终端授权码与企业 Cloud OAuth），认证完成后自动探测账号邮箱并生成不重名的友好槽位名。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>一键切换 <code>agy</code> CLI（100% Google AGY 合规）</h3>
+      基于操作系统级账号环境隔离（macOS <code>HOME</code> / <code>CFFIXED_USER_HOME</code> + 独立 Keychain，Linux <code>HOME</code> / <code>XDG_*</code>，Windows <code>USERPROFILE</code> / <code>APPDATA</code> / <code>LOCALAPPDATA</code>），仅调用未经修改的官方 <code>agy</code> CLI — 绝不提取或复制 OAuth Token/钥匙串凭据，绝不篡改二进制，绝不代理模型请求。支持一键安装幂等 Shell Hook（<code>~/.zshrc</code> / <code>~/.bashrc</code> / PowerShell <code>$PROFILE</code>），已打开终端无需重载即时切号（子 Shell 隔离绝不污染宿主 <code>$HOME</code>，<code>agy update</code> 自动回落真实主目录，支持 <code>AAM_BYPASS_CLI_SWITCH=1</code> 单次绕过）。
+    </td>
+    <td width="50%" valign="top">
+      <h3>官方 <code>agy usage</code> 额度查询、托盘与桌面端联动</h3>
+      提供独立 <strong>agy CLI</strong> 标签页、主面板快捷切 CLI 按钮、状态栏托盘子菜单与免 Hook 临时启动命令复制；通过官方 <code>agy login --status</code> 与 <code>agy usage --json</code> 可视化查看登录态与剩余额度进度条（兼容 Workspace / PAYG 账号文案），同步非凭据 CLI 设置，并支持切换桌面端账号时自动联动切换 CLI 槽位。
     </td>
   </tr>
   <tr>
@@ -108,16 +122,16 @@
 
 ## 下载与安装
 
-前往 [GitHub Releases 最新版本 (`v1.3.0`)](https://github.com/feiyuggg/antigravity-account-manager/releases/latest)、查看 [`v1.3.0` 发布说明](https://github.com/feiyuggg/antigravity-account-manager/releases/tag/v1.3.0)、浏览 [全部历史版本](https://github.com/feiyuggg/antigravity-account-manager/releases)，或直接点击下方对应平台下载链接：
+前往 [GitHub Releases 最新版本 (`v1.4.0`)](https://github.com/feiyuggg/antigravity-account-manager/releases/latest)、查看 [`v1.4.0` 发布说明](https://github.com/feiyuggg/antigravity-account-manager/releases/tag/v1.4.0)、浏览 [全部历史版本](https://github.com/feiyuggg/antigravity-account-manager/releases)，或直接点击下方对应平台下载链接：
 
 | 平台与架构 | 下载链接 | 说明 |
 | :--- | :--- | :--- |
-| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.3.0-macOS-arm64.dmg](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-macOS-arm64.dmg) | 推荐，打开后拖入 `Applications` |
-| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.3.0-macOS-arm64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-macOS-arm64.zip) | 免挂载解压即用 |
-| **Windows** (`x64` 绿色便携包) | [Antigravity-Account-Manager-1.3.0-Windows-x64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-Windows-x64.zip) | 解压后双击 `Antigravity Account Manager.exe` 运行 |
-| **Linux** (`x64` / x86_64) | [Antigravity-Account-Manager-1.3.0-Linux-x64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-Linux-x64.tar.gz) | 解压后运行 `./antigravity-account-manager`，可选 `./install-desktop.sh` 注册桌面图标 |
-| **Linux** (`arm64`) | [Antigravity-Account-Manager-1.3.0-Linux-arm64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/Antigravity-Account-Manager-1.3.0-Linux-arm64.tar.gz) | 解压后运行 `./antigravity-account-manager`，可选 `./install-desktop.sh` 注册桌面图标 |
-| **完整性校验** | [SHA256SUMS.txt](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.3.0/SHA256SUMS.txt) | `SHA-256` 校验文件 |
+| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.4.0-macOS-arm64.dmg](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.4.0/Antigravity-Account-Manager-1.4.0-macOS-arm64.dmg) | 推荐，打开后拖入 `Applications` |
+| **macOS** (`arm64` Apple Silicon) | [Antigravity-Account-Manager-1.4.0-macOS-arm64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.4.0/Antigravity-Account-Manager-1.4.0-macOS-arm64.zip) | 免挂载解压即用 |
+| **Windows** (`x64` 绿色便携包) | [Antigravity-Account-Manager-1.4.0-Windows-x64.zip](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.4.0/Antigravity-Account-Manager-1.4.0-Windows-x64.zip) | 解压后双击 `Antigravity Account Manager.exe` 运行 |
+| **Linux** (`x64` / x86_64) | [Antigravity-Account-Manager-1.4.0-Linux-x64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.4.0/Antigravity-Account-Manager-1.4.0-Linux-x64.tar.gz) | 解压后运行 `./antigravity-account-manager`，可选 `./install-desktop.sh` 注册桌面图标 |
+| **Linux** (`arm64`) | [Antigravity-Account-Manager-1.4.0-Linux-arm64.tar.gz](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.4.0/Antigravity-Account-Manager-1.4.0-Linux-arm64.tar.gz) | 解压后运行 `./antigravity-account-manager`，可选 `./install-desktop.sh` 注册桌面图标 |
+| **完整性校验** | [SHA256SUMS.txt](https://github.com/feiyuggg/antigravity-account-manager/releases/download/v1.4.0/SHA256SUMS.txt) | `SHA-256` 校验文件 |
 
 <details>
 <summary>首次打开系统安全提示处理（macOS / Windows / Linux）</summary>
@@ -178,9 +192,9 @@ flowchart LR
 
 | 合规原则 | 实现保证 |
 | :--- | :--- |
-| **只走官方 `agy acp` 协议** | 所有登录、登出与会话状态检测均通过启动官方 `agy acp` 子进程完成。 |
-| **绝不读取或解析凭证** | 不读取系统或隔离 Keychain 中的密钥内容，不解析 OAuth Token、Refresh Token 或 Cookie。 |
-| **绝不调用非授权接口** | 不包含、不请求任何额度（quota）、用量（usage）、余额或账单查询 API；内置源码级隐私与合规审计。 |
+| **仅调用官方 `agy` CLI** | 所有登录、登出、会话探测与配额查询均严格通过启动未经修改的官方 `agy` CLI 子进程完成（`agy acp`、`agy login --status`、`agy usage --json`、`agy`），绝不修改、替换或劫持官方二进制。 |
+| **绝不读取或复制凭据** | 严格依赖操作系统级目录与环境变量隔离，不读取、提取、解密或复制 Keychain / 凭据管理器中的密钥、OAuth Token、Refresh Token 或 Cookie。 |
+| **绝不调用非授权接口或代理模型** | 不请求任何未公开私有接口，不向第三方工具代理 Antigravity 鉴权或模型请求；配套自动化单元测试与合规防线校验。 |
 
 ---
 

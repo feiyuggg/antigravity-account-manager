@@ -26,12 +26,15 @@ interface AccountCardProps {
   lang: ResolvedLanguage;
   account: AccountProfile;
   isActive: boolean;
+  isCliActive?: boolean;
+  isCliBusy?: boolean;
   isActuallyRunning?: boolean;
   session?: ProfileSessionStatus;
   isBusy: boolean;
   isWorkflowBusy?: boolean;
   isDeleting?: boolean;
   onSwitchAndRestart: (account: AccountProfile) => void;
+  onSwitchCli?: (account: AccountProfile) => void;
   onStartLogin: (account: AccountProfile, mode: AuthMode) => void;
   onProbe: (account: AccountProfile) => void;
   onLogout: (account: AccountProfile) => void;
@@ -56,12 +59,15 @@ export function AccountCard({
   lang,
   account,
   isActive,
+  isCliActive,
+  isCliBusy,
   isActuallyRunning,
   session,
   isBusy,
   isWorkflowBusy,
   isDeleting,
   onSwitchAndRestart,
+  onSwitchCli,
   onStartLogin,
   onProbe,
   onLogout,
@@ -112,6 +118,12 @@ export function AccountCard({
             <span className="chip accent">
               <CheckCircle2 size={11} />
               {c.activeChip}
+            </span>
+          )}
+          {isCliActive && (
+            <span className="chip cli" title={c.cliActiveTitle}>
+              <Terminal size={11} />
+              {c.cliActiveChip}
             </span>
           )}
           {isActuallyRunning && !isActive && (
@@ -213,6 +225,19 @@ export function AccountCard({
             <KeyRound size={12} />
             {isAuthenticated ? c.reauthorize : c.prelogin}
           </button>
+
+          {onSwitchCli && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={Boolean(isCliActive || isCliBusy)}
+              onClick={() => onSwitchCli(account)}
+              title={isCliActive ? c.cliActiveBtnTitle : c.switchCliTitle}
+            >
+              <Terminal size={12} />
+              {isCliActive ? c.cliActiveBtn : c.switchCli}
+            </button>
+          )}
         </div>
 
         <div className="action-group">

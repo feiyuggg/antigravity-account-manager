@@ -12,6 +12,7 @@ import type {
 import { AccountCard } from './components/AccountCard';
 import { AccountFormModal } from './components/AccountFormModal';
 import { ActiveBanner } from './components/ActiveBanner';
+import { AgyCliView } from './components/AgyCliView';
 import { AuditLogView } from './components/AuditLogView';
 import { GflowView } from './components/GflowView';
 import { ActiveTab, Header } from './components/Header';
@@ -344,6 +345,8 @@ export default function App() {
                     lang={lang}
                     account={account}
                     isActive={account.id === state.activeAccountId}
+                    isCliActive={account.id === state.agyCliState.activeAccountId}
+                    isCliBusy={state.agyCliState.busy || !state.agyCliState.installed}
                     isActuallyRunning={
                       Boolean(state.appStatus?.running) &&
                       state.appStatus?.runningAccountId === account.id
@@ -354,6 +357,9 @@ export default function App() {
                     isDeleting={deletingIds.has(account.id)}
                     onSwitchAndRestart={(acc) =>
                       void window.accountManager.startSwitchAndRestart({ accountId: acc.id })
+                    }
+                    onSwitchCli={(acc) =>
+                      void window.accountManager.agyCliUse(acc.id).then(setState)
                     }
                     onStartLogin={(acc, mode: AuthMode) =>
                       void window.accountManager.startLogin({
@@ -376,6 +382,40 @@ export default function App() {
               </div>
             )}
           </div>
+        )}
+
+        {activeTab === 'agy-cli' && (
+          <AgyCliView
+            lang={lang}
+            platform={platform}
+            accounts={state.accounts}
+            activeAccountId={state.activeAccountId}
+            sessionStatuses={state.sessionStatuses}
+            agyCliState={state.agyCliState}
+            onRefresh={() => void window.accountManager.agyCliRefresh().then(setState)}
+            onUse={(accountId) =>
+              void window.accountManager.agyCliUse(accountId).then(setState)
+            }
+            onCheckStatus={(opts) =>
+              void window.accountManager.agyCliCheckStatus(opts).then(setState)
+            }
+            onCheckUsage={(opts) =>
+              void window.accountManager.agyCliCheckUsage(opts).then(setState)
+            }
+            onInstallHook={() => void window.accountManager.agyCliInstallHook().then(setState)}
+            onUninstallHook={() =>
+              void window.accountManager.agyCliUninstallHook().then(setState)
+            }
+            onClearFeedback={() =>
+              void window.accountManager.agyCliClearFeedback().then(setState)
+            }
+            onGetLaunchCommand={(accountId) =>
+              window.accountManager.agyCliGetLaunchCommand(accountId)
+            }
+            onCopyText={(text) => window.accountManager.copyText(text)}
+            onOpenSettings={() => setActiveTab('settings')}
+            onGoToDashboard={() => setActiveTab('dashboard')}
+          />
         )}
 
         {activeTab === 'gflow' && (

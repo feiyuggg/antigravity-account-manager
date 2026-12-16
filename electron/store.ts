@@ -9,6 +9,7 @@ import { getDefaultProfilesRootDir } from './envIsolation';
 export interface StoreData {
   version: 1;
   activeAccountId: string | null;
+  activeCliAccountId: string | null;
   accounts: AccountProfile[];
   settings: AppSettings;
   migrations?: {
@@ -65,6 +66,7 @@ export function createDefaultSettings(): AppSettings {
     symlinkShellConfig: true,
     autoRestoreActiveAccount: true,
     syncGflowOnAccountSwitch: false,
+    syncCliOnAccountSwitch: false,
     showTrayAccount: false,
     theme: 'system',
     language: 'auto',
@@ -75,6 +77,7 @@ function createDefaultStore(): StoreData {
   return {
     version: 1,
     activeAccountId: null,
+    activeCliAccountId: null,
     accounts: [],
     settings: createDefaultSettings(),
     migrations: {
@@ -152,6 +155,8 @@ export class ProfileStore {
           version: 1,
           activeAccountId:
             typeof parsed.activeAccountId === 'string' ? parsed.activeAccountId : null,
+          activeCliAccountId:
+            typeof parsed.activeCliAccountId === 'string' ? parsed.activeCliAccountId : null,
           accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
           settings: mergedSettings,
           migrations,
@@ -175,6 +180,7 @@ export class ProfileStore {
     return {
       version: 1,
       activeAccountId: this.data.activeAccountId,
+      activeCliAccountId: this.data.activeCliAccountId,
       accounts: this.data.accounts.map((a) => ({ ...a })),
       settings: { ...this.data.settings },
       ...(this.data.migrations ? { migrations: { ...this.data.migrations } } : {}),
@@ -191,6 +197,10 @@ export class ProfileStore {
 
   getActiveAccountId(): string | null {
     return this.data.activeAccountId;
+  }
+
+  getActiveCliAccountId(): string | null {
+    return this.data.activeCliAccountId;
   }
 
   getSettings(): AppSettings {
@@ -253,6 +263,17 @@ export class ProfileStore {
     if (this.data.activeAccountId === id) {
       this.data.activeAccountId = null;
     }
+    if (this.data.activeCliAccountId === id) {
+      this.data.activeCliAccountId = null;
+    }
+    this.persist();
+  }
+
+  setActiveCliAccount(id: string | null): void {
+    if (id !== null && !this.data.accounts.some((a) => a.id === id)) {
+      throw new Error(`Account "${id}" not found`);
+    }
+    this.data.activeCliAccountId = id;
     this.persist();
   }
 

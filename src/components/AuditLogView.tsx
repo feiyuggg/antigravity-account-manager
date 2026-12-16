@@ -1,6 +1,28 @@
-import { Trash2 } from 'lucide-react';
-import { getMessages } from '../../shared/i18n';
+import { Terminal, Trash2 } from 'lucide-react';
+import { type AppMessages, getMessages } from '../../shared/i18n';
 import type { AuditEntry, ResolvedLanguage } from '../../shared/types';
+
+function getSourceBadge(
+  source: AuditEntry['source'],
+  a: AppMessages['audit'],
+): { label: string; className: string; isCli?: boolean } {
+  switch (source) {
+    case 'AGY_CLI':
+      return { label: a.sourceAgyCli, className: 'chip cli', isCli: true };
+    case 'GFLOW_CLI':
+      return { label: a.sourceGflowCli, className: 'chip accent' };
+    case 'ACP_RPC':
+      return { label: a.sourceAcpRpc, className: 'chip' };
+    case 'ACP_TERMINAL':
+      return { label: a.sourceAcpTerminal, className: 'chip' };
+    case 'ENV_ISOLATION':
+      return { label: a.sourceEnvIsolation, className: 'chip' };
+    case 'APP_LIFECYCLE':
+      return { label: a.sourceAppLifecycle, className: 'chip' };
+    default:
+      return { label: source, className: 'chip' };
+  }
+}
 
 interface AuditLogViewProps {
   lang: ResolvedLanguage;
@@ -59,7 +81,15 @@ export function AuditLogView({ lang, entries, onClear }: AuditLogViewProps) {
                     {new Date(item.timestamp).toLocaleTimeString(lang === 'zh-CN' ? 'zh-CN' : 'en-US')}
                   </td>
                   <td>
-                    <span className="chip">{item.source}</span>
+                    {(() => {
+                      const badge = getSourceBadge(item.source, a);
+                      return (
+                        <span className={badge.className} title={item.source}>
+                          {badge.isCli && <Terminal size={11} />}
+                          {badge.label}
+                        </span>
+                      );
+                    })()}
                   </td>
                   <td className="mono">{item.operation}</td>
                   <td>

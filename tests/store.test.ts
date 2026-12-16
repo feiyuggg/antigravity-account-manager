@@ -212,4 +212,55 @@ describe('ProfileStore', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('persists activeCliAccountId, validates existence, clears on account delete, and stores syncCliOnAccountSwitch', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-mgr-cli-store-'));
+    const storeFile = path.join(dir, 'profiles.json');
+    try {
+      const defaults = createDefaultSettings();
+      expect(defaults.syncCliOnAccountSwitch).toBe(false);
+
+      const store = new ProfileStore(storeFile);
+      expect(store.getActiveCliAccountId()).toBeNull();
+      expect(store.getSettings().syncCliOnAccountSwitch).toBe(false);
+
+      const a1 = store.upsertAccount({
+        nickname: 'CLI 账号 A',
+        emailHint: 'a@example.com',
+        color: '#3b82f6',
+        isolationMode: 'system',
+        preferredAuthMode: 'terminal-login',
+      });
+      const a2 = store.upsertAccount({
+        nickname: 'CLI 账号 B',
+        emailHint: 'b@example.com',
+        color: '#10b981',
+        isolationMode: 'isolated',
+        preferredAuthMode: 'terminal-login',
+      });
+
+      expect(() => store.setActiveCliAccount('non-existent-id')).toThrow();
+
+      store.setActiveAccount(a1.id);
+      store.setActiveCliAccount(a2.id);
+      store.updateSettings({ syncCliOnAccountSwitch: true });
+
+      const reloaded = new ProfileStore(storeFile);
+      expect(reloaded.getActiveAccountId()).toBe(a1.id);
+      expect(reloaded.getActiveCliAccountId()).toBe(a2.id);
+      expect(reloaded.getState().activeCliAccountId).toBe(a2.id);
+      expect(reloaded.getSettings().syncCliOnAccountSwitch).toBe(true);
+
+      // Deleting the active CLI account clears activeCliAccountId while preserving Desktop activeAccountId
+      reloaded.deleteAccount(a2.id);
+      expect(reloaded.getActiveCliAccountId()).toBeNull();
+      expect(reloaded.getActiveAccountId()).toBe(a1.id);
+
+      const reloadedAfterDelete = new ProfileStore(storeFile);
+      expect(reloadedAfterDelete.getActiveCliAccountId()).toBeNull();
+      expect(reloadedAfterDelete.getActiveAccountId()).toBe(a1.id);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

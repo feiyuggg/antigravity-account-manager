@@ -43,6 +43,14 @@ export interface AccountManagerApi {
   gflowLogout: (profileName: string) => Promise<AppStateSnapshot>;
   gflowOpenProfileFolder: (profileName: string) => Promise<void>;
   gflowClearFeedback: () => Promise<AppStateSnapshot>;
+  agyCliRefresh: () => Promise<AppStateSnapshot>;
+  agyCliUse: (accountId: string) => Promise<AppStateSnapshot>;
+  agyCliCheckStatus: (options?: { accountId?: string; all?: boolean }) => Promise<AppStateSnapshot>;
+  agyCliCheckUsage: (options?: { accountId?: string; all?: boolean }) => Promise<AppStateSnapshot>;
+  agyCliInstallHook: () => Promise<AppStateSnapshot>;
+  agyCliUninstallHook: () => Promise<AppStateSnapshot>;
+  agyCliClearFeedback: () => Promise<AppStateSnapshot>;
+  agyCliGetLaunchCommand: (accountId: string) => Promise<string>;
   onStateChanged: (callback: (snapshot: AppStateSnapshot) => void) => () => void;
 }
 
@@ -80,6 +88,14 @@ const api: AccountManagerApi = {
   gflowLogout: (profileName) => ipcRenderer.invoke('gflow:logout', profileName),
   gflowOpenProfileFolder: (profileName) => ipcRenderer.invoke('gflow:openProfileFolder', profileName),
   gflowClearFeedback: () => ipcRenderer.invoke('gflow:clearFeedback'),
+  agyCliRefresh: () => ipcRenderer.invoke('agyCli:refresh'),
+  agyCliUse: (accountId) => ipcRenderer.invoke('agyCli:use', accountId),
+  agyCliCheckStatus: (options) => ipcRenderer.invoke('agyCli:status', options),
+  agyCliCheckUsage: (options) => ipcRenderer.invoke('agyCli:usage', options),
+  agyCliInstallHook: () => ipcRenderer.invoke('agyCli:installHook'),
+  agyCliUninstallHook: () => ipcRenderer.invoke('agyCli:uninstallHook'),
+  agyCliClearFeedback: () => ipcRenderer.invoke('agyCli:clearFeedback'),
+  agyCliGetLaunchCommand: (accountId) => ipcRenderer.invoke('agyCli:getLaunchCommand', accountId),
   onStateChanged: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, snapshot: AppStateSnapshot) => {
       callback(snapshot);

@@ -22,6 +22,8 @@ import {
 import type {
   AccountProfile,
   AccountSaveInput,
+  AgyCliAccountStatus,
+  AgyCliState,
   AntigravityAppStatus,
   AppSettings,
   AppStateSnapshot,
@@ -41,6 +43,18 @@ import type {
 } from '../shared/types';
 import { getAgyVersion, resolveAgyBinary } from './acp/binary';
 import { AcpClient, TerminalLoginSession } from './acp/client';
+import {
+  buildAgyCliLaunchCommand,
+  checkAgyCliLoginStatus,
+  checkAgyCliUsage,
+  clearActiveAgyCliPointer,
+  createEmptyAgyCliShellHookStatus,
+  getAgyCliShellHookStatus,
+  installAgyCliShellHook,
+  syncAgyCliSettings,
+  uninstallAgyCliShellHook,
+  writeActiveAgyCliPointer,
+} from './agyCli';
 import {
   checkGflowProfileStatus,
   findMatchingGflowProfileByEmail,
@@ -119,6 +133,16 @@ let gflowState: GflowState = {
   activeOp: 'idle',
 };
 let activeGflowLoginSession: GflowLoginSession | null = null;
+let agyCliState: AgyCliState = {
+  installed: false,
+  binaryPath: null,
+  version: null,
+  activeAccountId: null,
+  shellHook: createEmptyAgyCliShellHookStatus(),
+  statuses: {},
+  busy: false,
+  activeOp: 'idle',
+};
 
 const MAX_AUDIT_ENTRIES = 250;
 let pendingBroadcastTimer: NodeJS.Timeout | null = null;
@@ -318,6 +342,29 @@ function getSnapshotState(): AppStateSnapshot {
       profiles: gflowState.profiles.map((p) => ({ ...p })),
       verifications: { ...gflowState.verifications },
     },
+    agyCliState: {
+      ...agyCliState,
+      shellHook: {
+        ...agyCliState.shellHook,
+        rcFilesUpdated: [...agyCliState.shellHook.rcFilesUpdated],
+      },
+      statuses: Object.fromEntries(
+        Object.entries(agyCliState.statuses).map(([id, st]) => [
+          id,
+          {
+            ...st,
+            ...(st.usageGroups
+              ? {
+                  usageGroups: st.usageGroups.map((g) => ({
+                    ...g,
+                    buckets: g.buckets.map((b) => ({ ...b })),
+                  })),
+                }
+              : {}),
+          },
+        ]),
+      ),
+    },
     isRefreshing,
     resolvedLanguage,
     systemLocale,
@@ -410,6 +457,11 @@ function updateTray(): void {
     gflowDefault: gflowState.defaultProfile,
     gflowBusy: gflowState.busy,
     gflowProfiles: gflowState.profiles.map((p) => `${p.name}:${p.isDefault ? 1 : 0}:${p.cookiesPresent ? 1 : 0}`),
+    agyCliInstalled: agyCliState.installed,
+    agyCliActiveId: agyCliState.activeAccountId,
+    agyCliBusy: agyCliState.busy,
+    agyCliHookInstalled: agyCliState.shellHook.installed,
+    agyCliStatuses: data.accounts.map((a) => `${a.id}:${agyCliState.statuses[a.id]?.authenticated ? 1 : 0}`),
     language: data.settings.language,
     lang,
     detectedLangLabel,
@@ -500,6 +552,64 @@ function updateTray(): void {
       }),
     });
   }
+
+  const activeCliAccount = agyCliState.activeAccountId
+    ? data.accounts.find((a) => a.id === agyCliState.activeAccountId)
+    : undefined;
+  const agyCliSubmenu: Electron.MenuItemConstructorOptions[] = [];
+  if (!agyCliState.installed) {
+    agyCliSubmenu.push({
+      label: trayMsgs.agyCliNotInstalled,
+      enabled: false,
+    });
+  }
+  agyCliSubmenu.push(
+    {
+      label: agyCliState.shellHook.installed
+        ? trayMsgs.agyCliHookInstalled
+        : trayMsgs.agyCliHookMissing,
+      enabled: !agyCliState.shellHook.installed,
+      ...(!agyCliState.shellHook.installed ? { click: () => showMainWindow() } : {}),
+    },
+    {
+      label: trayMsgs.agyCliSwitchHint,
+      enabled: false,
+    },
+    { type: 'separator' },
+  );
+  if (data.accounts.length > 0) {
+    for (let idx = 0; idx < data.accounts.length; idx += 1) {
+      const acc = data.accounts[idx];
+      const cliStatus = agyCliState.statuses[acc.id];
+      const desktopStatus = sessionStatuses[acc.id];
+      const readyTag =
+        cliStatus?.authenticated ?? desktopStatus?.authenticated ? '✓' : '○';
+      const isActiveCli = acc.id === agyCliState.activeAccountId;
+      agyCliSubmenu.push({
+        label: `${isActiveCli ? '● ' : '   '}#${idx + 1} ${acc.nickname}${acc.emailHint && acc.emailHint !== acc.nickname ? ` (${acc.emailHint})` : ''}  ${readyTag}`,
+        enabled: !agyCliState.busy,
+        click: () => {
+          void switchAgyCliAccountInternal(acc.id);
+        },
+      });
+    }
+  } else {
+    agyCliSubmenu.push({
+      label: trayMsgs.noAccounts,
+      enabled: false,
+    });
+  }
+  agyCliSubmenu.push(
+    { type: 'separator' },
+    {
+      label: trayMsgs.agyCliOpenPanel,
+      click: () => showMainWindow(),
+    },
+  );
+  menuItems.push({
+    label: trayMsgs.agyCliMenu(activeCliAccount ? activeCliAccount.nickname : null),
+    submenu: agyCliSubmenu,
+  });
 
   menuItems.push(
     {
@@ -732,13 +842,14 @@ async function refreshAll(): Promise<AppStateSnapshot> {
 
     const accounts = store.listAccounts();
     const gflowPromise = refreshGflowState({ keepFeedback: true });
+    const agyCliPromise = refreshAgyCliState({ keepFeedback: true, syncPointer: true });
     if (agyPath) {
       await runWithConcurrency(accounts, 3, async (acc) => {
         await probeAccountInternal(acc, agyPath, settings);
         scheduleBroadcastState();
       });
     }
-    await gflowPromise;
+    await Promise.all([gflowPromise, agyCliPromise]);
 
     return getSnapshotState();
   } finally {
@@ -1001,6 +1112,14 @@ async function restartAntigravityForAccount(
       }
     } catch {
       // Linked gflow sync errors are captured in audit log without interrupting Antigravity switch.
+    }
+  }
+
+  if (settings.syncCliOnAccountSwitch && store.getActiveCliAccountId() !== target.id) {
+    try {
+      await switchAgyCliAccountInternal(target.id, { silentIfBusy: true });
+    } catch {
+      // Linked agy CLI sync errors are captured in audit log without interrupting Antigravity switch.
     }
   }
 
@@ -1630,6 +1749,7 @@ async function logoutAccount(accountId: string): Promise<AppStateSnapshot> {
     await client.close();
   }
 
+  delete agyCliState.statuses[accountId];
   return await probeSingleAccount(accountId);
 }
 
@@ -2265,6 +2385,662 @@ async function logoutGflowProfileInternal(profileName: string): Promise<AppState
   return getSnapshotState();
 }
 
+function getAgyCliFeedbackText(lang: ResolvedLanguage) {
+  if (lang === 'zh-CN') {
+    return {
+      switching: (name: string) => `正在切换 agy CLI 当前槽位至「${name}」...`,
+      switchedWithHook: (name: string) =>
+        `已将 agy CLI 切换至「${name}」（已打开的终端下次运行 agy 立即生效）`,
+      switchedNoHook: (name: string) =>
+        `已将 agy CLI 指针切换至「${name}」（请安装 Shell Hook 以在任意终端直接运行 agy，或复制槽位启动命令）`,
+      checkingStatusAll: '正在检测全部槽位的 agy CLI 登录状态...',
+      checkingStatusOne: (name: string) => `正在检测「${name}」的 agy CLI 登录状态...`,
+      statusDoneAll: (authed: number, total: number) =>
+        `已完成 ${total} 个槽位的 agy CLI 状态检测（${authed} 个已登录）`,
+      statusDoneOne: (name: string, email?: string, authed?: boolean) =>
+        authed
+          ? `「${name}」已登录 agy CLI${email ? ` (${email})` : ''}`
+          : `「${name}」尚未登录 agy CLI`,
+      checkingUsageAll: '正在查询全部槽位的 agy CLI 官方用量...',
+      checkingUsageOne: (name: string) => `正在查询「${name}」的 agy CLI 官方用量...`,
+      usageDoneAll: (checked: number, total: number) =>
+        `已完成 ${checked}/${total} 个槽位的 agy CLI 用量查询`,
+      usageDoneOne: (name: string) => `已更新「${name}」的 agy CLI 用量`,
+      usageUnauthenticated: (name: string) =>
+        `「${name}」尚未登录 agy CLI，请先在该槽位完成 agy login 或 ACP 登录`,
+      installingHook: '正在安装 agy CLI Shell Hook...',
+      installedHook: (files: string[]) =>
+        `已安装 agy CLI Shell Hook（${files.join(', ')}）。请新开终端或执行一次 source 生效，之后所有终端切号均即时生效。`,
+      uninstallingHook: '正在卸载 agy CLI Shell Hook...',
+      uninstalledHook: '已卸载 agy CLI Shell Hook，你的 Shell 配置文件其余内容均已保留。',
+    };
+  }
+  return {
+    switching: (name: string) => `Switching agy CLI active slot to "${name}"...`,
+    switchedWithHook: (name: string) =>
+      `Switched agy CLI to "${name}" (takes effect immediately on the next agy command in all terminals)`,
+    switchedNoHook: (name: string) =>
+      `Updated agy CLI pointer to "${name}" (install the Shell Hook for seamless terminal switching, or copy the launch command)`,
+    checkingStatusAll: 'Checking agy CLI login status across all slots...',
+    checkingStatusOne: (name: string) => `Checking agy CLI login status for "${name}"...`,
+    statusDoneAll: (authed: number, total: number) =>
+      `Checked agy CLI login status for ${total} slot(s) (${authed} signed in)`,
+    statusDoneOne: (name: string, email?: string, authed?: boolean) =>
+      authed
+        ? `"${name}" is signed in to agy CLI${email ? ` (${email})` : ''}`
+        : `"${name}" is not signed in to agy CLI`,
+    checkingUsageAll: 'Checking official agy CLI usage across all slots...',
+    checkingUsageOne: (name: string) => `Checking official agy CLI usage for "${name}"...`,
+    usageDoneAll: (checked: number, total: number) =>
+      `Fetched agy CLI usage for ${checked}/${total} slot(s)`,
+    usageDoneOne: (name: string) => `Updated agy CLI usage for "${name}"`,
+    usageUnauthenticated: (name: string) =>
+      `"${name}" is not signed in to agy CLI — sign in via ACP or agy login first`,
+    installingHook: 'Installing agy CLI Shell Hook...',
+    installedHook: (files: string[]) =>
+      `Installed agy CLI Shell Hook (${files.join(', ')}). Open a new terminal or source your RC file once; future switches apply instantly.`,
+    uninstallingHook: 'Removing agy CLI Shell Hook...',
+    uninstalledHook: 'Removed agy CLI Shell Hook while preserving the rest of your shell config.',
+  };
+}
+
+async function ensureAccountEnvForCli(
+  account: AccountProfile,
+  settings: AppSettings,
+): Promise<BuiltProfileEnv> {
+  if (account.isolationMode === 'isolated') {
+    return await ensureIsolatedProfileReady(account, {
+      profilesRootDir: settings.profilesRootDir,
+      shareConversationsAndProjects: settings.shareConversationsAndProjects,
+      shareGlobalCustomizations: settings.shareGlobalCustomizations,
+      symlinkShellConfig: settings.symlinkShellConfig,
+      isProfileInUse: isAccountCurrentlyRunning(account, settings.profilesRootDir),
+      skipPushSummariesToHost: true,
+      onAudit: recordAudit,
+    });
+  }
+  return buildProfileEnv(account, { profilesRootDir: settings.profilesRootDir });
+}
+
+function syncActiveAgyCliPointerIfNeeded(agyPath: string | null): void {
+  const settings = store.getSettings();
+  const activeCliId = store.getActiveCliAccountId();
+  if (!activeCliId) return;
+  const activeAccount = store.getAccount(activeCliId);
+  if (!activeAccount) {
+    store.setActiveCliAccount(null);
+    clearActiveAgyCliPointer(settings.profilesRootDir, recordAudit);
+    return;
+  }
+  const built = buildProfileEnv(activeAccount, { profilesRootDir: settings.profilesRootDir });
+  writeActiveAgyCliPointer({
+    profilesRootDir: settings.profilesRootDir,
+    account: activeAccount,
+    builtEnv: built,
+    agyBinaryPath: agyPath,
+    email:
+      agyCliState.statuses[activeAccount.id]?.email ||
+      sessionStatuses[activeAccount.id]?.detectedEmail ||
+      activeAccount.emailHint,
+  });
+}
+
+function pruneAgyCliStatuses(
+  statuses: Record<string, AgyCliAccountStatus>,
+): Record<string, AgyCliAccountStatus> {
+  const validIds = new Set(store.listAccounts().map((a) => a.id));
+  const pruned: Record<string, AgyCliAccountStatus> = {};
+  for (const [id, st] of Object.entries(statuses)) {
+    if (validIds.has(id)) {
+      pruned[id] = st;
+    }
+  }
+  return pruned;
+}
+
+async function refreshAgyCliState(options?: {
+  keepFeedback?: boolean;
+  syncPointer?: boolean;
+}): Promise<AgyCliState> {
+  const settings = store.getSettings();
+  const agyPath = resolveAgyBinary(settings.agyPathOverride);
+  const version = agyPath ? await getAgyVersion(agyPath) : null;
+  const rawHook = getAgyCliShellHookStatus({ profilesRootDir: settings.profilesRootDir });
+  const shellHook = {
+    ...rawHook,
+    ...(options?.keepFeedback && agyCliState.shellHook.needsReloadHint && rawHook.installed
+      ? { needsReloadHint: true }
+      : {}),
+  };
+
+  let activeAccountId = store.getActiveCliAccountId();
+  const validIds = new Set(store.listAccounts().map((a) => a.id));
+  if (activeAccountId && !validIds.has(activeAccountId)) {
+    store.setActiveCliAccount(null);
+    clearActiveAgyCliPointer(settings.profilesRootDir, recordAudit);
+    activeAccountId = null;
+  }
+
+  if (options?.syncPointer !== false && activeAccountId) {
+    try {
+      syncActiveAgyCliPointerIfNeeded(agyPath);
+    } catch {
+      // Non-fatal pointer refresh error
+    }
+  }
+
+  const retainedStatuses: Record<string, AgyCliAccountStatus> = {};
+  for (const [id, st] of Object.entries(agyCliState.statuses)) {
+    if (validIds.has(id)) {
+      retainedStatuses[id] = st;
+    }
+  }
+
+  agyCliState = {
+    installed: Boolean(agyPath),
+    binaryPath: agyPath,
+    version,
+    activeAccountId,
+    shellHook,
+    statuses: retainedStatuses,
+    busy: agyCliState.busy,
+    activeOp: agyCliState.activeOp,
+    targetAccountId: agyCliState.targetAccountId,
+    checkedAt: new Date().toISOString(),
+    ...(options?.keepFeedback
+      ? {
+          message: agyCliState.message,
+          output: agyCliState.output,
+          error: agyCliState.error,
+        }
+      : {}),
+  };
+  scheduleBroadcastState();
+  return agyCliState;
+}
+
+async function switchAgyCliAccountInternal(
+  accountId: string,
+  options?: { silentIfBusy?: boolean },
+): Promise<AppStateSnapshot> {
+  const lang = getResolvedLanguage();
+  const m = getMessages(lang).main;
+  const feedback = getAgyCliFeedbackText(lang);
+
+  if (agyCliState.busy) {
+    if (options?.silentIfBusy) {
+      return getSnapshotState();
+    }
+    throw new Error(m.busyShort);
+  }
+
+  const target = store.getAccount(accountId);
+  if (!target) {
+    throw new Error(m.accountNotFound);
+  }
+
+  const settings = store.getSettings();
+  const previousCliId = store.getActiveCliAccountId();
+  const previousAccount =
+    previousCliId && previousCliId !== target.id ? store.getAccount(previousCliId) : undefined;
+
+  agyCliState = {
+    ...agyCliState,
+    busy: true,
+    activeOp: 'switch',
+    targetAccountId: target.id,
+    message: feedback.switching(target.nickname),
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    const agyPath = resolveAgyBinary(settings.agyPathOverride);
+    const version = agyPath
+      ? agyCliState.binaryPath === agyPath && agyCliState.version
+        ? agyCliState.version
+        : await getAgyVersion(agyPath)
+      : null;
+
+    const built = await ensureAccountEnvForCli(target, settings);
+
+    try {
+      const previousHome = previousAccount
+        ? getProfileHomeDir(previousAccount, settings.profilesRootDir)
+        : null;
+      syncAgyCliSettings({
+        previousHome,
+        targetHome: built.profileHome,
+        onAudit: recordAudit,
+      });
+    } catch {
+      // Non-credential settings sync is best-effort and never blocks switching
+    }
+
+    writeActiveAgyCliPointer({
+      profilesRootDir: settings.profilesRootDir,
+      account: target,
+      builtEnv: built,
+      agyBinaryPath: agyPath,
+      email:
+        agyCliState.statuses[target.id]?.email ||
+        sessionStatuses[target.id]?.detectedEmail ||
+        target.emailHint,
+      onAudit: recordAudit,
+    });
+
+    store.setActiveCliAccount(target.id);
+    const rawHook = getAgyCliShellHookStatus({ profilesRootDir: settings.profilesRootDir });
+    const shellHook = {
+      ...rawHook,
+      ...(agyCliState.shellHook.needsReloadHint && rawHook.installed
+        ? { needsReloadHint: true }
+        : {}),
+    };
+
+    agyCliState = {
+      ...agyCliState,
+      installed: Boolean(agyPath),
+      binaryPath: agyPath,
+      version,
+      activeAccountId: target.id,
+      shellHook,
+      busy: false,
+      activeOp: 'idle',
+      targetAccountId: undefined,
+      checkedAt: new Date().toISOString(),
+      message: shellHook.installed
+        ? feedback.switchedWithHook(target.nickname)
+        : feedback.switchedNoHook(target.nickname),
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    agyCliState = {
+      ...agyCliState,
+      busy: false,
+      activeOp: 'idle',
+      targetAccountId: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+async function checkAgyCliStatusInternal(options?: {
+  accountId?: string;
+  all?: boolean;
+}): Promise<AppStateSnapshot> {
+  const lang = getResolvedLanguage();
+  const m = getMessages(lang).main;
+  const feedback = getAgyCliFeedbackText(lang);
+
+  if (agyCliState.busy) {
+    throw new Error(m.busyShort);
+  }
+
+  const settings = store.getSettings();
+  const agyPath = resolveAgyBinary(settings.agyPathOverride);
+  if (!agyPath) {
+    throw new Error(m.agyCliNotFound);
+  }
+
+  const isAll = Boolean(options?.all || !options?.accountId);
+  let targets: AccountProfile[];
+  if (isAll) {
+    targets = store.listAccounts();
+  } else {
+    const single = store.getAccount(options?.accountId ?? '');
+    if (!single) {
+      throw new Error(m.accountNotFound);
+    }
+    targets = [single];
+  }
+
+  agyCliState = {
+    ...agyCliState,
+    installed: true,
+    binaryPath: agyPath,
+    busy: true,
+    activeOp: 'status',
+    targetAccountId: isAll ? undefined : targets[0]?.id,
+    message: isAll
+      ? feedback.checkingStatusAll
+      : feedback.checkingStatusOne(targets[0].nickname),
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    let authedCount = 0;
+
+    await runWithConcurrency(targets, 3, async (acc) => {
+      if (!store.getAccount(acc.id)) return;
+      const built = await ensureAccountEnvForCli(acc, settings);
+      const checked = await checkAgyCliLoginStatus(agyPath, built, acc.id, recordAudit);
+      if (!store.getAccount(acc.id)) return;
+
+      const prev = agyCliState.statuses[acc.id];
+      const merged: AgyCliAccountStatus = checked.authenticated
+        ? {
+            ...checked,
+            ...(prev?.usageGroups ? { usageGroups: prev.usageGroups } : {}),
+            ...(prev?.usageSummaryText ? { usageSummaryText: prev.usageSummaryText } : {}),
+            ...(prev?.usageCheckedAt ? { usageCheckedAt: prev.usageCheckedAt } : {}),
+            ...(prev?.usageError ? { usageError: prev.usageError } : {}),
+          }
+        : checked;
+
+      if (checked.authenticated) {
+        authedCount += 1;
+        store.markVerified(acc.id);
+        if (checked.email) {
+          store.syncDetectedIdentity(acc.id, checked.email);
+        }
+      }
+      agyCliState = {
+        ...agyCliState,
+        statuses: pruneAgyCliStatuses({
+          ...agyCliState.statuses,
+          [acc.id]: merged,
+        }),
+      };
+      scheduleBroadcastState();
+    });
+
+    if (store.getActiveCliAccountId()) {
+      try {
+        syncActiveAgyCliPointerIfNeeded(agyPath);
+      } catch {
+        // Non-fatal
+      }
+    }
+
+    const finalStatuses = pruneAgyCliStatuses(agyCliState.statuses);
+    const singleStatus = !isAll && targets[0] ? finalStatuses[targets[0].id] : undefined;
+    const latestSingle = !isAll && targets[0] ? store.getAccount(targets[0].id) ?? targets[0] : undefined;
+    agyCliState = {
+      ...agyCliState,
+      statuses: finalStatuses,
+      busy: false,
+      activeOp: 'idle',
+      targetAccountId: undefined,
+      checkedAt: new Date().toISOString(),
+      message: isAll
+        ? feedback.statusDoneAll(authedCount, targets.length)
+        : latestSingle
+          ? feedback.statusDoneOne(
+              latestSingle.nickname,
+              singleStatus?.email,
+              singleStatus?.authenticated,
+            )
+          : undefined,
+      error: !isAll ? singleStatus?.error : undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    agyCliState = {
+      ...agyCliState,
+      busy: false,
+      activeOp: 'idle',
+      targetAccountId: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+async function checkAgyCliUsageInternal(options?: {
+  accountId?: string;
+  all?: boolean;
+}): Promise<AppStateSnapshot> {
+  const lang = getResolvedLanguage();
+  const m = getMessages(lang).main;
+  const feedback = getAgyCliFeedbackText(lang);
+
+  if (agyCliState.busy) {
+    throw new Error(m.busyShort);
+  }
+
+  const settings = store.getSettings();
+  const agyPath = resolveAgyBinary(settings.agyPathOverride);
+  if (!agyPath) {
+    throw new Error(m.agyCliNotFound);
+  }
+
+  const isAll = Boolean(options?.all || !options?.accountId);
+  let targets: AccountProfile[];
+  if (isAll) {
+    targets = store.listAccounts();
+  } else {
+    const single = store.getAccount(options?.accountId ?? '');
+    if (!single) {
+      throw new Error(m.accountNotFound);
+    }
+    targets = [single];
+  }
+
+  agyCliState = {
+    ...agyCliState,
+    installed: true,
+    binaryPath: agyPath,
+    busy: true,
+    activeOp: 'usage',
+    targetAccountId: isAll ? undefined : targets[0]?.id,
+    message: isAll
+      ? feedback.checkingUsageAll
+      : feedback.checkingUsageOne(targets[0].nickname),
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    let checkedUsageCount = 0;
+
+    await runWithConcurrency(targets, 3, async (acc) => {
+      if (!store.getAccount(acc.id)) return;
+      const built = await ensureAccountEnvForCli(acc, settings);
+      const loginStatus = await checkAgyCliLoginStatus(agyPath, built, acc.id, recordAudit);
+      if (!store.getAccount(acc.id)) return;
+
+      if (!loginStatus.authenticated) {
+        agyCliState = {
+          ...agyCliState,
+          statuses: pruneAgyCliStatuses({
+            ...agyCliState.statuses,
+            [acc.id]: loginStatus,
+          }),
+        };
+        scheduleBroadcastState();
+        return;
+      }
+
+      store.markVerified(acc.id);
+      if (loginStatus.email) {
+        store.syncDetectedIdentity(acc.id, loginStatus.email);
+      }
+
+      const usage = await checkAgyCliUsage(agyPath, built, acc.id, recordAudit);
+      if (!store.getAccount(acc.id)) return;
+
+      if (!usage.usageError) {
+        checkedUsageCount += 1;
+      }
+
+      agyCliState = {
+        ...agyCliState,
+        statuses: pruneAgyCliStatuses({
+          ...agyCliState.statuses,
+          [acc.id]: {
+            ...loginStatus,
+            ...usage,
+          },
+        }),
+      };
+      scheduleBroadcastState();
+    });
+
+    const finalStatuses = pruneAgyCliStatuses(agyCliState.statuses);
+    const singleStatus = !isAll && targets[0] ? finalStatuses[targets[0].id] : undefined;
+    const latestSingle = !isAll && targets[0] ? store.getAccount(targets[0].id) ?? targets[0] : undefined;
+
+    let doneMsg: string | undefined;
+    let doneErr: string | undefined;
+    if (isAll) {
+      doneMsg = feedback.usageDoneAll(checkedUsageCount, targets.length);
+    } else if (latestSingle) {
+      if (singleStatus && !singleStatus.authenticated) {
+        doneMsg = feedback.usageUnauthenticated(latestSingle.nickname);
+        doneErr = singleStatus.error;
+      } else {
+        doneMsg = feedback.usageDoneOne(latestSingle.nickname);
+        doneErr = singleStatus?.usageError;
+      }
+    }
+
+    agyCliState = {
+      ...agyCliState,
+      statuses: finalStatuses,
+      busy: false,
+      activeOp: 'idle',
+      targetAccountId: undefined,
+      checkedAt: new Date().toISOString(),
+      message: doneMsg,
+      error: doneErr,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    agyCliState = {
+      ...agyCliState,
+      busy: false,
+      activeOp: 'idle',
+      targetAccountId: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+async function installAgyCliHookInternal(): Promise<AppStateSnapshot> {
+  const lang = getResolvedLanguage();
+  const m = getMessages(lang).main;
+  const feedback = getAgyCliFeedbackText(lang);
+
+  if (agyCliState.busy) {
+    throw new Error(m.busyShort);
+  }
+
+  const settings = store.getSettings();
+  agyCliState = {
+    ...agyCliState,
+    busy: true,
+    activeOp: 'install_hook',
+    targetAccountId: undefined,
+    message: feedback.installingHook,
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    const shellHook = installAgyCliShellHook({
+      profilesRootDir: settings.profilesRootDir,
+      onAudit: recordAudit,
+    });
+    const agyPath = resolveAgyBinary(settings.agyPathOverride);
+    if (store.getActiveCliAccountId()) {
+      syncActiveAgyCliPointerIfNeeded(agyPath);
+    }
+    agyCliState = {
+      ...agyCliState,
+      installed: Boolean(agyPath),
+      binaryPath: agyPath,
+      shellHook,
+      busy: false,
+      activeOp: 'idle',
+      checkedAt: new Date().toISOString(),
+      message: feedback.installedHook(shellHook.rcFilesUpdated),
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    agyCliState = {
+      ...agyCliState,
+      busy: false,
+      activeOp: 'idle',
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+async function uninstallAgyCliHookInternal(): Promise<AppStateSnapshot> {
+  const lang = getResolvedLanguage();
+  const m = getMessages(lang).main;
+  const feedback = getAgyCliFeedbackText(lang);
+
+  if (agyCliState.busy) {
+    throw new Error(m.busyShort);
+  }
+
+  const settings = store.getSettings();
+  agyCliState = {
+    ...agyCliState,
+    busy: true,
+    activeOp: 'uninstall_hook',
+    targetAccountId: undefined,
+    message: feedback.uninstallingHook,
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    const shellHook = uninstallAgyCliShellHook({
+      profilesRootDir: settings.profilesRootDir,
+      onAudit: recordAudit,
+    });
+    agyCliState = {
+      ...agyCliState,
+      shellHook,
+      busy: false,
+      activeOp: 'idle',
+      checkedAt: new Date().toISOString(),
+      message: feedback.uninstalledHook,
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    agyCliState = {
+      ...agyCliState,
+      busy: false,
+      activeOp: 'idle',
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+function getAgyCliLaunchCommandInternal(accountId: string): string {
+  const m = getMessages(getResolvedLanguage()).main;
+  const account = store.getAccount(accountId);
+  if (!account) {
+    throw new Error(m.accountNotFound);
+  }
+  const settings = store.getSettings();
+  const built = buildProfileEnv(account, { profilesRootDir: settings.profilesRootDir });
+  const agyPath = resolveAgyBinary(settings.agyPathOverride);
+  return buildAgyCliLaunchCommand(account, built, agyPath, process.platform);
+}
+
 function registerIpcHandlers(): void {
   ipcMain.handle('state:get', () => getSnapshotState());
 
@@ -2311,6 +3087,12 @@ function registerIpcHandlers(): void {
       if (agyPath) {
         await probeAccountInternal(saved, agyPath, settings);
       }
+    } else if (saved.id === store.getActiveCliAccountId()) {
+      try {
+        syncActiveAgyCliPointerIfNeeded(resolveAgyBinary(settings.agyPathOverride));
+      } catch {
+        // Non-fatal
+      }
     }
     broadcastState();
     return {
@@ -2329,8 +3111,17 @@ function registerIpcHandlers(): void {
   ipcMain.handle('account:delete', async (_evt, id: string, removeProfileDir?: boolean) => {
     const target = store.getAccount(id);
     const settings = store.getSettings();
+    const wasActiveCli = store.getActiveCliAccountId() === id;
     store.deleteAccount(id);
     delete sessionStatuses[id];
+    delete agyCliState.statuses[id];
+    if (wasActiveCli) {
+      clearActiveAgyCliPointer(settings.profilesRootDir, recordAudit);
+      agyCliState = {
+        ...agyCliState,
+        activeAccountId: null,
+      };
+    }
     if (target && removeProfileDir && target.isolationMode === 'isolated') {
       await stageAndRemoveIsolatedProfileDirAsync(target, settings.profilesRootDir, {
         onAudit: recordAudit,
@@ -2455,6 +3246,9 @@ function registerIpcHandlers(): void {
     if (partial.gflowPathOverride !== undefined) {
       await refreshGflowState({ keepFeedback: true });
     }
+    if (partial.agyPathOverride !== undefined || partial.profilesRootDir !== undefined) {
+      await refreshAgyCliState({ keepFeedback: true, syncPointer: true });
+    }
     broadcastState();
     return getSnapshotState();
   });
@@ -2516,6 +3310,58 @@ function registerIpcHandlers(): void {
       broadcastState();
     }
     return getSnapshotState();
+  });
+
+  ipcMain.handle('agyCli:refresh', async () => {
+    await refreshAgyCliState({ keepFeedback: false, syncPointer: true });
+    return getSnapshotState();
+  });
+
+  ipcMain.handle('agyCli:use', async (_evt, accountId: string) => {
+    return await switchAgyCliAccountInternal(accountId);
+  });
+
+  ipcMain.handle(
+    'agyCli:status',
+    async (_evt, options?: { accountId?: string; all?: boolean }) => {
+      return await checkAgyCliStatusInternal(options);
+    },
+  );
+
+  ipcMain.handle(
+    'agyCli:usage',
+    async (_evt, options?: { accountId?: string; all?: boolean }) => {
+      return await checkAgyCliUsageInternal(options);
+    },
+  );
+
+  ipcMain.handle('agyCli:installHook', async () => {
+    return await installAgyCliHookInternal();
+  });
+
+  ipcMain.handle('agyCli:uninstallHook', async () => {
+    return await uninstallAgyCliHookInternal();
+  });
+
+  ipcMain.handle('agyCli:clearFeedback', () => {
+    if (!agyCliState.busy) {
+      agyCliState = {
+        ...agyCliState,
+        message: undefined,
+        error: undefined,
+        output: undefined,
+        shellHook: {
+          ...agyCliState.shellHook,
+          needsReloadHint: false,
+        },
+      };
+      broadcastState();
+    }
+    return getSnapshotState();
+  });
+
+  ipcMain.handle('agyCli:getLaunchCommand', (_evt, accountId: string) => {
+    return getAgyCliLaunchCommandInternal(accountId);
   });
 
   ipcMain.handle('shell:openProfileFolder', async (_evt, accountId?: string) => {
@@ -2683,6 +3529,33 @@ app.whenReady().then(() => {
   }
   store = new ProfileStore(storePath);
   applyThemeSetting(store.getSettings().theme);
+
+  {
+    const bootSettings = store.getSettings();
+    const bootAgyPath = resolveAgyBinary(bootSettings.agyPathOverride);
+    const bootHook = getAgyCliShellHookStatus({ profilesRootDir: bootSettings.profilesRootDir });
+    const bootActiveCliId = store.getActiveCliAccountId();
+    const validBootActiveCliId =
+      bootActiveCliId && store.getAccount(bootActiveCliId) ? bootActiveCliId : null;
+    if (bootActiveCliId && !validBootActiveCliId) {
+      store.setActiveCliAccount(null);
+      clearActiveAgyCliPointer(bootSettings.profilesRootDir, recordAudit);
+    }
+    agyCliState = {
+      ...agyCliState,
+      installed: Boolean(bootAgyPath),
+      binaryPath: bootAgyPath,
+      activeAccountId: validBootActiveCliId,
+      shellHook: bootHook,
+    };
+    if (validBootActiveCliId) {
+      try {
+        syncActiveAgyCliPointerIfNeeded(bootAgyPath);
+      } catch {
+        // Non-fatal boot pointer sync
+      }
+    }
+  }
 
   registerIpcHandlers();
 

@@ -6,6 +6,7 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  Terminal,
   Users,
 } from 'lucide-react';
 import appIconUrl from '../../docs/icon.png';
@@ -17,7 +18,7 @@ import type {
   UpdateState,
 } from '../../shared/types';
 
-export type ActiveTab = 'dashboard' | 'gflow' | 'settings' | 'audit';
+export type ActiveTab = 'dashboard' | 'agy-cli' | 'gflow' | 'settings' | 'audit';
 
 interface HeaderProps {
   lang: ResolvedLanguage;
@@ -103,6 +104,14 @@ export function Header({
           >
             <Users size={14} />
             {h.tabDashboard}
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'agy-cli' ? 'active' : ''}
+            onClick={() => onTabChange('agy-cli')}
+          >
+            <Terminal size={14} />
+            {h.tabAgyCli}
           </button>
           <button
             type="button"
