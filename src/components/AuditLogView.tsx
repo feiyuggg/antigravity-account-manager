@@ -11,6 +11,8 @@ function getSourceBadge(
       return { label: a.sourceAgyCli, className: 'chip cli', isCli: true };
     case 'GFLOW_CLI':
       return { label: a.sourceGflowCli, className: 'chip accent' };
+    case 'COLAB_CLI':
+      return { label: a.sourceColabCli, className: 'chip credits' };
     case 'ACP_RPC':
       return { label: a.sourceAcpRpc, className: 'chip' };
     case 'ACP_TERMINAL':

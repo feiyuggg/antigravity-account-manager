@@ -263,4 +263,35 @@ describe('ProfileStore', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('persists Colab profile metadata, active slot, and default Colab settings', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-mgr-colab-store-'));
+    const storeFile = path.join(dir, 'profiles.json');
+    try {
+      const defaults = createDefaultSettings();
+      expect(defaults.colabPathOverride).toBe('');
+      expect(defaults.syncColabOnAccountSwitch).toBe(false);
+
+      const store = new ProfileStore(storeFile);
+      const p1 = store.upsertColabProfile({
+        name: 'gpu-pro',
+        email: 'ml-lab@example.com',
+        note: 'Main GPU',
+      });
+      store.upsertColabProfile({ name: 'free-alt', email: 'alt@example.com' });
+      store.setActiveColabProfile(p1.name);
+      store.markColabQueried(p1.name, 'ml-lab@example.com');
+
+      const reloaded = new ProfileStore(storeFile);
+      expect(reloaded.listColabProfiles()).toHaveLength(2);
+      expect(reloaded.getActiveColabProfile()).toBe('gpu-pro');
+      expect(reloaded.getColabProfile('gpu-pro')?.lastQueriedAt).toBeTruthy();
+
+      reloaded.deleteColabProfile('gpu-pro');
+      expect(reloaded.getActiveColabProfile()).toBeNull();
+      expect(reloaded.listColabProfiles().map((p) => p.name)).toEqual(['free-alt']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

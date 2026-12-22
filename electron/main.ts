@@ -29,6 +29,8 @@ import type {
   AppStateSnapshot,
   AuditEntry,
   AuthMode,
+  ColabLoginInput,
+  ColabState,
   GflowLoginInput,
   GflowState,
   LoginStartInput,
@@ -55,6 +57,23 @@ import {
   uninstallAgyCliShellHook,
   writeActiveAgyCliPointer,
 } from './agyCli';
+import {
+  activateColabProfileCredential,
+  adoptSystemColabCredential,
+  checkColabCredentialsPresence,
+  ColabLoginSession,
+  deleteColabProfileCredential,
+  deriveColabProfileNameFromEmail,
+  findMatchingColabProfileByEmail,
+  getColabProfileDir,
+  getColabVersion,
+  probeSystemColabWhoami,
+  queryColabProfile,
+  resolveColabBinary,
+  resolveColabPython,
+  stopColabProfileSession,
+  validateColabProfileName,
+} from './colab';
 import {
   checkGflowProfileStatus,
   findMatchingGflowProfileByEmail,
@@ -143,6 +162,20 @@ let agyCliState: AgyCliState = {
   busy: false,
   activeOp: 'idle',
 };
+let colabState: ColabState = {
+  installed: false,
+  binaryPath: null,
+  pythonPath: null,
+  version: null,
+  profiles: [],
+  activeProfile: null,
+  systemHasCredential: false,
+  queries: {},
+  credentialFlags: {},
+  busy: false,
+  activeOp: 'idle',
+};
+let activeColabLoginSession: ColabLoginSession | null = null;
 
 const MAX_AUDIT_ENTRIES = 250;
 let pendingBroadcastTimer: NodeJS.Timeout | null = null;
@@ -365,6 +398,12 @@ function getSnapshotState(): AppStateSnapshot {
         ]),
       ),
     },
+    colabState: {
+      ...colabState,
+      profiles: colabState.profiles.map((p) => ({ ...p })),
+      queries: { ...colabState.queries },
+      credentialFlags: { ...colabState.credentialFlags },
+    },
     isRefreshing,
     resolvedLanguage,
     systemLocale,
@@ -462,6 +501,11 @@ function updateTray(): void {
     agyCliBusy: agyCliState.busy,
     agyCliHookInstalled: agyCliState.shellHook.installed,
     agyCliStatuses: data.accounts.map((a) => `${a.id}:${agyCliState.statuses[a.id]?.authenticated ? 1 : 0}`),
+    colabActive: colabState.activeProfile,
+    colabBusy: colabState.busy,
+    colabProfiles: colabState.profiles.map(
+      (p) => `${p.name}:${colabState.credentialFlags[p.name] ? 1 : 0}:${colabState.queries[p.name]?.balance ?? ''}`,
+    ),
     language: data.settings.language,
     lang,
     detectedLangLabel,
@@ -610,6 +654,23 @@ function updateTray(): void {
     label: trayMsgs.agyCliMenu(activeCliAccount ? activeCliAccount.nickname : null),
     submenu: agyCliSubmenu,
   });
+  if (colabState.installed && colabState.profiles.length > 0) {
+    menuItems.push({
+      label: trayMsgs.switchColab(colabState.activeProfile),
+      submenu: colabState.profiles.map((p) => {
+        const hasCred = Boolean(colabState.credentialFlags[p.name]);
+        const bal = colabState.queries[p.name]?.balance;
+        const balText = typeof bal === 'number' ? ` · ${bal.toFixed(1)}` : '';
+        return {
+          label: `${p.name === colabState.activeProfile ? '● ' : '   '}${p.name}${p.email ? ` (${p.email})` : ''}${balText}  ${hasCred ? '✓' : '○'}`,
+          enabled: !colabState.busy && hasCred,
+          click: () => {
+            void switchColabProfileInternal(p.name);
+          },
+        };
+      }),
+    });
+  }
 
   menuItems.push(
     {
@@ -843,6 +904,7 @@ async function refreshAll(): Promise<AppStateSnapshot> {
     const accounts = store.listAccounts();
     const gflowPromise = refreshGflowState({ keepFeedback: true });
     const agyCliPromise = refreshAgyCliState({ keepFeedback: true, syncPointer: true });
+    const colabPromise = refreshColabState({ keepFeedback: true });
     if (agyPath) {
       await runWithConcurrency(accounts, 3, async (acc) => {
         await probeAccountInternal(acc, agyPath, settings);
@@ -850,6 +912,7 @@ async function refreshAll(): Promise<AppStateSnapshot> {
       });
     }
     await Promise.all([gflowPromise, agyCliPromise]);
+    await Promise.all([gflowPromise, colabPromise]);
 
     return getSnapshotState();
   } finally {
@@ -1120,6 +1183,43 @@ async function restartAntigravityForAccount(
       await switchAgyCliAccountInternal(target.id, { silentIfBusy: true });
     } catch {
       // Linked agy CLI sync errors are captured in audit log without interrupting Antigravity switch.
+    }
+  }
+
+  if (settings.syncColabOnAccountSwitch) {
+    try {
+      const colabPath = resolveColabBinary(settings.colabPathOverride);
+      const colabPython = colabPath ? resolveColabPython(colabPath) : null;
+      const targetEmail = sessionStatuses[target.id]?.detectedEmail || target.emailHint;
+      if (colabPath && colabPython && targetEmail) {
+        const matched = findMatchingColabProfileByEmail(
+          store.listColabProfiles(),
+          colabState.credentialFlags,
+          targetEmail,
+        );
+        if (matched && matched.name !== store.getActiveColabProfile()) {
+          const prevActive = store.getActiveColabProfile();
+          await activateColabProfileCredential(
+            colabPython,
+            getColabHelperDir(),
+            matched.name,
+            prevActive,
+            os.homedir(),
+            recordAudit,
+          );
+          store.setActiveColabProfile(matched.name);
+          await refreshColabState({ keepFeedback: true });
+          const lm = getMessages(getResolvedLanguage()).main;
+          colabState = {
+            ...colabState,
+            message: lm.colabSwitched(matched.name),
+            error: undefined,
+          };
+          scheduleBroadcastState();
+        }
+      }
+    } catch {
+      // Linked Colab sync errors are captured in audit log without interrupting Antigravity switch.
     }
   }
 
@@ -2927,6 +3027,409 @@ async function checkAgyCliUsageInternal(options?: {
   return getSnapshotState();
 }
 
+function getColabHelperDir(): string {
+  return path.join(app.getPath('userData'), 'colab-helper');
+}
+
+function requireColabRuntime(): { colabPath: string; pythonPath: string; helperDir: string } {
+  const m = getMessages(getResolvedLanguage()).main;
+  const colabPath = resolveColabBinary(store.getSettings().colabPathOverride);
+  if (!colabPath) {
+    throw new Error(m.colabNotFound);
+  }
+  const pythonPath = resolveColabPython(colabPath);
+  if (!pythonPath) {
+    throw new Error(m.colabPythonNotFound);
+  }
+  return { colabPath, pythonPath, helperDir: getColabHelperDir() };
+}
+
+async function refreshColabState(options?: {
+  keepFeedback?: boolean;
+  probeSystemWhoami?: boolean;
+}): Promise<ColabState> {
+  const settings = store.getSettings();
+  const colabPath = resolveColabBinary(settings.colabPathOverride);
+  const profiles = store.listColabProfiles();
+  let activeProfile = store.getActiveColabProfile();
+  if (activeProfile && !profiles.some((p) => p.name === activeProfile)) {
+    store.setActiveColabProfile(null);
+    activeProfile = null;
+  }
+
+  if (!colabPath) {
+    colabState = {
+      installed: false,
+      binaryPath: null,
+      pythonPath: null,
+      version: null,
+      profiles,
+      activeProfile,
+      systemHasCredential: false,
+      queries: {},
+      credentialFlags: {},
+      busy: colabState.busy,
+      activeOp: colabState.activeOp,
+      opProfile: colabState.opProfile,
+      checkedAt: new Date().toISOString(),
+      ...(options?.keepFeedback
+        ? {
+            message: colabState.message,
+            error: colabState.error,
+            output: colabState.output,
+            loginUrl: colabState.loginUrl,
+          }
+        : {}),
+    };
+    scheduleBroadcastState();
+    return colabState;
+  }
+
+  const pythonPath = resolveColabPython(colabPath);
+  const helperDir = getColabHelperDir();
+
+  try {
+    const [version, credCheck] = await Promise.all([
+      getColabVersion(colabPath),
+      pythonPath
+        ? checkColabCredentialsPresence(
+            pythonPath,
+            helperDir,
+            profiles.map((p) => p.name),
+            recordAudit,
+          )
+        : Promise.resolve<{ systemHasCredential: boolean; profiles: Record<string, boolean> }>({
+            systemHasCredential: false,
+            profiles: {},
+          }),
+    ]);
+
+    let systemEmail = credCheck.systemHasCredential ? colabState.systemEmail : undefined;
+    if (credCheck.systemHasCredential && (options?.probeSystemWhoami || !systemEmail)) {
+      const sysWho = await probeSystemColabWhoami(colabPath, recordAudit);
+      if (sysWho.authenticated && sysWho.email) {
+        systemEmail = sysWho.email;
+      }
+    }
+
+    const validNames = new Set(profiles.map((p) => p.name));
+    const retainedQueries: ColabState['queries'] = {};
+    for (const [name, q] of Object.entries(colabState.queries)) {
+      if (validNames.has(name)) {
+        retainedQueries[name] = {
+          ...q,
+          hasCredential: Boolean(credCheck.profiles[name]),
+        };
+      }
+    }
+
+    colabState = {
+      installed: true,
+      binaryPath: colabPath,
+      pythonPath,
+      version,
+      profiles,
+      activeProfile,
+      systemHasCredential: credCheck.systemHasCredential,
+      systemEmail,
+      queries: retainedQueries,
+      credentialFlags: credCheck.profiles,
+      busy: colabState.busy,
+      activeOp: colabState.activeOp,
+      opProfile: colabState.opProfile,
+      checkedAt: new Date().toISOString(),
+      ...(options?.keepFeedback
+        ? {
+            message: colabState.message,
+            error: colabState.error,
+            output: colabState.output,
+            loginUrl: colabState.loginUrl,
+          }
+        : {}),
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    colabState = {
+      ...colabState,
+      installed: true,
+      binaryPath: colabPath,
+      pythonPath,
+      profiles,
+      activeProfile,
+      error: msg,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  scheduleBroadcastState();
+  return colabState;
+}
+
+async function adoptSystemColabInternal(customName?: string): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (colabState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const { colabPath, pythonPath, helperDir } = requireColabRuntime();
+  colabState = {
+    ...colabState,
+    busy: true,
+    activeOp: 'adopt',
+    message: undefined,
+    error: undefined,
+    output: undefined,
+    loginUrl: undefined,
+  };
+  broadcastState();
+
+  let adoptedName: string | null = null;
+  try {
+    let detectedEmail = colabState.systemEmail;
+    if (!detectedEmail) {
+      const sysWho = await probeSystemColabWhoami(colabPath, recordAudit);
+      if (sysWho.authenticated && sysWho.email) {
+        detectedEmail = sysWho.email;
+      }
+    }
+    const baseName = customName?.trim() || deriveColabProfileNameFromEmail(detectedEmail);
+    const validated = validateColabProfileName(baseName);
+    await adoptSystemColabCredential(pythonPath, helperDir, validated, recordAudit);
+    const profileDir = getColabProfileDir(validated, os.homedir());
+    fs.mkdirSync(profileDir, { recursive: true });
+    store.upsertColabProfile({
+      name: validated,
+      email: detectedEmail,
+      profileDir,
+    });
+    store.setActiveColabProfile(validated);
+    adoptedName = validated;
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      systemEmail: detectedEmail,
+    };
+    await refreshColabState({ keepFeedback: true });
+    colabState = {
+      ...colabState,
+      message: m.colabAdopted(validated),
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  if (adoptedName) {
+    return await queryColabProfileInternal(adoptedName);
+  }
+  return getSnapshotState();
+}
+
+async function switchColabProfileInternal(profileName: string): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (colabState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const { pythonPath, helperDir } = requireColabRuntime();
+  colabState = {
+    ...colabState,
+    busy: true,
+    activeOp: 'use',
+    opProfile: profileName,
+    message: undefined,
+    error: undefined,
+    output: undefined,
+    loginUrl: undefined,
+  };
+  broadcastState();
+
+  try {
+    const prevActive = store.getActiveColabProfile();
+    await activateColabProfileCredential(
+      pythonPath,
+      helperDir,
+      profileName,
+      prevActive,
+      os.homedir(),
+      recordAudit,
+    );
+    store.setActiveColabProfile(profileName);
+    colabState = { ...colabState, busy: false, activeOp: 'idle', opProfile: undefined };
+    await refreshColabState({ keepFeedback: true, probeSystemWhoami: true });
+    colabState = {
+      ...colabState,
+      message: m.colabSwitched(profileName),
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+async function queryColabProfileInternal(profileName: string): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (colabState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const { colabPath, pythonPath, helperDir } = requireColabRuntime();
+  colabState = {
+    ...colabState,
+    busy: true,
+    activeOp: 'query',
+    opProfile: profileName,
+    message: m.colabQueryRunning(profileName),
+    error: undefined,
+    output: undefined,
+    loginUrl: undefined,
+  };
+  broadcastState();
+
+  try {
+    const result = await queryColabProfile({
+      colabPath,
+      pythonPath,
+      helperDir,
+      profileName,
+      homeDir: os.homedir(),
+      onAudit: recordAudit,
+    });
+    store.markColabQueried(profileName, result.email);
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      profiles: store.listColabProfiles(),
+      credentialFlags: {
+        ...colabState.credentialFlags,
+        [profileName]: result.hasCredential,
+      },
+      queries: {
+        ...colabState.queries,
+        [profileName]: result,
+      },
+      message: result.authenticated
+        ? m.colabQueryDone(
+            profileName,
+            result.balance ?? null,
+            result.activeAssignments ?? result.sessions.length,
+          )
+        : undefined,
+      error: result.authenticated ? result.error : result.error || m.colabNotFound,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
+async function queryAllColabProfilesInternal(): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (colabState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const { colabPath, pythonPath, helperDir } = requireColabRuntime();
+  const profiles = store.listColabProfiles();
+  if (profiles.length === 0) {
+    return getSnapshotState();
+  }
+  colabState = {
+    ...colabState,
+    busy: true,
+    activeOp: 'query_all',
+    opProfile: undefined,
+    message: m.colabQueryAllRunning,
+    error: undefined,
+    output: undefined,
+    loginUrl: undefined,
+  };
+  broadcastState();
+
+  try {
+    const nextQueries = { ...colabState.queries };
+    const nextCredFlags = { ...colabState.credentialFlags };
+    let okCount = 0;
+    let totalBalance: number | null = null;
+    let totalSessions = 0;
+
+    await runWithConcurrency(profiles, 2, async (prof) => {
+      const res = await queryColabProfile({
+        colabPath,
+        pythonPath,
+        helperDir,
+        profileName: prof.name,
+        homeDir: os.homedir(),
+        onAudit: recordAudit,
+      });
+      nextQueries[prof.name] = res;
+      nextCredFlags[prof.name] = res.hasCredential;
+      store.markColabQueried(prof.name, res.email);
+      if (res.authenticated) {
+        okCount += 1;
+        if (typeof res.balance === 'number') {
+          totalBalance = (totalBalance ?? 0) + res.balance;
+        }
+        totalSessions += res.activeAssignments ?? res.sessions.length;
+      }
+      colabState = {
+        ...colabState,
+        profiles: store.listColabProfiles(),
+        queries: { ...nextQueries },
+        credentialFlags: { ...nextCredFlags },
+      };
+      scheduleBroadcastState();
+    });
+
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      profiles: store.listColabProfiles(),
+      queries: nextQueries,
+      credentialFlags: nextCredFlags,
+      message: m.colabQueryAllDone(okCount, totalBalance, totalSessions),
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
+}
+
 async function installAgyCliHookInternal(): Promise<AppStateSnapshot> {
   const lang = getResolvedLanguage();
   const m = getMessages(lang).main;
@@ -3039,6 +3542,231 @@ function getAgyCliLaunchCommandInternal(accountId: string): string {
   const built = buildProfileEnv(account, { profilesRootDir: settings.profilesRootDir });
   const agyPath = resolveAgyBinary(settings.agyPathOverride);
   return buildAgyCliLaunchCommand(account, built, agyPath, process.platform);
+}
+
+async function startColabLoginInternal(input: ColabLoginInput): Promise<void> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (colabState.busy) {
+    throw new Error(m.busyShort);
+  }
+  let colabPath: string;
+  let pythonPath: string;
+  let helperDir: string;
+  let profileName: string;
+  try {
+    const runtime = requireColabRuntime();
+    colabPath = runtime.colabPath;
+    pythonPath = runtime.pythonPath;
+    helperDir = runtime.helperDir;
+    profileName = validateColabProfileName(input.profile);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    colabState = { ...colabState, error: msg };
+    broadcastState();
+    return;
+  }
+
+  const profileDir = getColabProfileDir(profileName, os.homedir());
+  fs.mkdirSync(profileDir, { recursive: true });
+
+  colabState = {
+    ...colabState,
+    busy: true,
+    activeOp: 'login',
+    opProfile: profileName,
+    message: m.colabLoginRunning(profileName),
+    output: '',
+    loginUrl: undefined,
+    error: undefined,
+  };
+  broadcastState();
+
+  try {
+    // Clear only this isolated profile's credential so `colab whoami` triggers fresh OAuth2 consent
+    await deleteColabProfileCredential(pythonPath, helperDir, profileName, undefined, recordAudit);
+  } catch {
+    // proceed cleanly even if slot had no credential
+  }
+
+  const session = new ColabLoginSession({
+    colabPath,
+    helperDir,
+    input: { profile: profileName, note: input.note },
+    homeDir: os.homedir(),
+    onAudit: recordAudit,
+  });
+  activeColabLoginSession = session;
+
+  let succeeded = false;
+  try {
+    const { email } = await session.start({
+      onOutput: (fullOutput) => {
+        colabState = { ...colabState, output: fullOutput };
+        scheduleBroadcastState();
+      },
+      onUrl: (url) => {
+        colabState = { ...colabState, loginUrl: url };
+        broadcastState();
+      },
+    });
+    store.upsertColabProfile({
+      name: profileName,
+      email,
+      note: input.note,
+      profileDir,
+    });
+    if (!store.getActiveColabProfile()) {
+      await activateColabProfileCredential(
+        pythonPath,
+        helperDir,
+        profileName,
+        null,
+        os.homedir(),
+        recordAudit,
+      );
+      store.setActiveColabProfile(profileName);
+    }
+    succeeded = true;
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      loginUrl: undefined,
+    };
+    await refreshColabState({ keepFeedback: true });
+    colabState = {
+      ...colabState,
+      message: m.colabLoginSuccess(profileName, email),
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isCancelled = /cancelled by user/i.test(msg);
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      loginUrl: undefined,
+      message: isCancelled ? m.colabLoginCancelled : colabState.message,
+      error: isCancelled ? undefined : msg,
+    };
+  } finally {
+    if (activeColabLoginSession === session) {
+      activeColabLoginSession = null;
+    }
+    broadcastState();
+  }
+
+  if (succeeded) {
+    await queryColabProfileInternal(profileName);
+  }
+}
+
+async function stopColabSessionInternal(
+  profileName: string,
+  endpointOrName: string,
+): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (colabState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const { colabPath, helperDir } = requireColabRuntime();
+  colabState = {
+    ...colabState,
+    busy: true,
+    activeOp: 'stop_session',
+    opProfile: profileName,
+    message: undefined,
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  let stopped = false;
+  try {
+    const out = await stopColabProfileSession({
+      colabPath,
+      helperDir,
+      profileName,
+      endpointOrName,
+      homeDir: os.homedir(),
+      onAudit: recordAudit,
+    });
+    stopped = true;
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      message: m.colabSessionStopped(endpointOrName),
+      output: out || undefined,
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  if (stopped) {
+    return await queryColabProfileInternal(profileName);
+  }
+  return getSnapshotState();
+}
+
+async function deleteColabProfileInternal(profileName: string): Promise<AppStateSnapshot> {
+  const m = getMessages(getResolvedLanguage()).main;
+  if (colabState.busy) {
+    throw new Error(m.busyShort);
+  }
+  const colabPath = resolveColabBinary(store.getSettings().colabPathOverride);
+  const pythonPath = colabPath ? resolveColabPython(colabPath) : null;
+  const helperDir = getColabHelperDir();
+
+  colabState = {
+    ...colabState,
+    busy: true,
+    activeOp: 'delete',
+    opProfile: profileName,
+    message: undefined,
+    error: undefined,
+    output: undefined,
+  };
+  broadcastState();
+
+  try {
+    if (pythonPath) {
+      await deleteColabProfileCredential(pythonPath, helperDir, profileName, undefined, recordAudit);
+    }
+    const profileDir = getColabProfileDir(profileName, os.homedir());
+    fs.rmSync(profileDir, { recursive: true, force: true });
+    store.deleteColabProfile(profileName);
+    colabState = { ...colabState, busy: false, activeOp: 'idle', opProfile: undefined };
+    await refreshColabState({ keepFeedback: true });
+    colabState = {
+      ...colabState,
+      message: m.colabDeleted(profileName),
+      error: undefined,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    colabState = {
+      ...colabState,
+      busy: false,
+      activeOp: 'idle',
+      opProfile: undefined,
+      error: msg,
+    };
+  }
+  broadcastState();
+  return getSnapshotState();
 }
 
 function registerIpcHandlers(): void {
@@ -3249,7 +3977,78 @@ function registerIpcHandlers(): void {
     if (partial.agyPathOverride !== undefined || partial.profilesRootDir !== undefined) {
       await refreshAgyCliState({ keepFeedback: true, syncPointer: true });
     }
+    if (partial.colabPathOverride !== undefined) {
+      await refreshColabState({ keepFeedback: true });
+    }
     broadcastState();
+    return getSnapshotState();
+  });
+
+  ipcMain.handle('colab:refresh', async () => {
+    await refreshColabState({ keepFeedback: false, probeSystemWhoami: true });
+    return getSnapshotState();
+  });
+
+  ipcMain.handle('colab:adoptSystem', async (_evt, profileName?: string) => {
+    return await adoptSystemColabInternal(profileName);
+  });
+
+  ipcMain.handle('colab:use', async (_evt, profileName: string) => {
+    return await switchColabProfileInternal(profileName);
+  });
+
+  ipcMain.handle('colab:query', async (_evt, profileName: string) => {
+    return await queryColabProfileInternal(profileName);
+  });
+
+  ipcMain.handle('colab:queryAll', async () => {
+    return await queryAllColabProfilesInternal();
+  });
+
+  ipcMain.handle('colab:loginStart', async (_evt, input: ColabLoginInput) => {
+    void startColabLoginInternal(input);
+  });
+
+  ipcMain.handle('colab:submitCode', (_evt, code: string) => {
+    const m = getMessages(getResolvedLanguage()).main;
+    if (!activeColabLoginSession) {
+      throw new Error(m.colabNoLoginSession);
+    }
+    activeColabLoginSession.submitCode(code);
+  });
+
+  ipcMain.handle('colab:cancelOp', () => {
+    activeColabLoginSession?.cancel();
+  });
+
+  ipcMain.handle(
+    'colab:stopSession',
+    async (_evt, profileName: string, endpointOrName: string) => {
+      return await stopColabSessionInternal(profileName, endpointOrName);
+    },
+  );
+
+  ipcMain.handle('colab:delete', async (_evt, profileName: string) => {
+    return await deleteColabProfileInternal(profileName);
+  });
+
+  ipcMain.handle('colab:openProfileFolder', async (_evt, profileName: string) => {
+    const profileDir = getColabProfileDir(profileName, os.homedir());
+    fs.mkdirSync(profileDir, { recursive: true });
+    await shell.openPath(profileDir);
+  });
+
+  ipcMain.handle('colab:clearFeedback', () => {
+    if (!colabState.busy) {
+      colabState = {
+        ...colabState,
+        message: undefined,
+        error: undefined,
+        output: undefined,
+        loginUrl: undefined,
+      };
+      broadcastState();
+    }
     return getSnapshotState();
   });
 

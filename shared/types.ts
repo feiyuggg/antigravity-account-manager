@@ -54,7 +54,14 @@ export interface RuntimeInfo {
 export interface AuditEntry {
   id: string;
   timestamp: string;
-  source: 'ACP_RPC' | 'ACP_TERMINAL' | 'ENV_ISOLATION' | 'APP_LIFECYCLE' | 'GFLOW_CLI' | 'AGY_CLI';
+  source:
+    | 'ACP_RPC'
+    | 'ACP_TERMINAL'
+    | 'ENV_ISOLATION'
+    | 'APP_LIFECYCLE'
+    | 'GFLOW_CLI'
+    | 'AGY_CLI'
+    | 'COLAB_CLI';
   operation: string;
   status: 'ok' | 'error' | 'running';
   durationMs?: number;
@@ -191,6 +198,77 @@ export interface AgyCliState {
   checkedAt?: string;
 }
 
+export type ColabOpKind =
+  | 'idle'
+  | 'refresh'
+  | 'use'
+  | 'adopt'
+  | 'query'
+  | 'query_all'
+  | 'login'
+  | 'stop_session'
+  | 'delete';
+
+export interface ColabProfile {
+  name: string;
+  email?: string;
+  note?: string;
+  color?: string;
+  createdAt: string;
+  lastSwitchedAt?: string;
+  lastQueriedAt?: string;
+  profileDir?: string;
+}
+
+export interface ColabSessionInfo {
+  name: string;
+  endpoint: string;
+  hardware: string;
+  shape: string;
+  variant: string;
+  status?: string;
+}
+
+export interface ColabProfileQueryResult {
+  authenticated: boolean;
+  hasCredential: boolean;
+  email?: string;
+  authProvider?: string;
+  expiresIn?: string;
+  scopes?: string[];
+  balance?: number | null;
+  usageRateHourly?: number | null;
+  activeAssignments?: number | null;
+  sessions: ColabSessionInfo[];
+  checkedAt: string;
+  error?: string;
+}
+
+export interface ColabState {
+  installed: boolean;
+  binaryPath: string | null;
+  pythonPath: string | null;
+  version: string | null;
+  profiles: ColabProfile[];
+  activeProfile: string | null;
+  systemHasCredential: boolean;
+  systemEmail?: string;
+  queries: Record<string, ColabProfileQueryResult>;
+  credentialFlags: Record<string, boolean>;
+  busy: boolean;
+  activeOp: ColabOpKind;
+  opProfile?: string;
+  loginUrl?: string;
+  message?: string;
+  output?: string;
+  error?: string;
+  checkedAt?: string;
+}
+
+export interface ColabLoginInput {
+  profile: string;
+  note?: string;
+}
 export interface PostRestartCommandItem {
   id: string;
   name: string;
@@ -230,6 +308,7 @@ export interface UpdateState {
 export interface AppSettings {
   agyPathOverride: string;
   gflowPathOverride?: string;
+  colabPathOverride?: string;
   antigravityAppPath: string;
   profilesRootDir: string;
   defaultAuthMode: AuthMode;
@@ -242,6 +321,7 @@ export interface AppSettings {
   autoRestoreActiveAccount: boolean;
   syncGflowOnAccountSwitch?: boolean;
   syncCliOnAccountSwitch?: boolean;
+  syncColabOnAccountSwitch?: boolean;
   showTrayAccount: boolean;
   theme: 'system' | 'dark' | 'light';
   language: LanguageSetting;
@@ -286,6 +366,7 @@ export interface AppStateSnapshot {
   updateState: UpdateState;
   gflowState: GflowState;
   agyCliState: AgyCliState;
+  colabState: ColabState;
   isRefreshing: boolean;
   resolvedLanguage: ResolvedLanguage;
   systemLocale: string;

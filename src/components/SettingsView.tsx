@@ -8,6 +8,7 @@ import {
 import type {
   AppSettings,
   AuthMode,
+  ColabState,
   GflowState,
   LanguageSetting,
   PostRestartCommandItem,
@@ -23,6 +24,7 @@ interface SettingsViewProps {
   settings: AppSettings;
   runtimeInfo: RuntimeInfo | null;
   gflowState: GflowState;
+  colabState: ColabState;
   updateState: UpdateState;
   onUpdateSettings: (partial: Partial<AppSettings>) => Promise<void>;
   onRunPostRestartHooks: () => Promise<PostRestartHooksResult>;
@@ -60,6 +62,7 @@ export function SettingsView({
   settings,
   runtimeInfo,
   gflowState,
+  colabState,
   updateState,
   onUpdateSettings,
   onRunPostRestartHooks,
@@ -72,6 +75,7 @@ export function SettingsView({
 
   const [agyInput, setAgyInput] = useState(settings.agyPathOverride);
   const [gflowInput, setGflowInput] = useState(settings.gflowPathOverride ?? '');
+  const [colabInput, setColabInput] = useState(settings.colabPathOverride ?? '');
   const [appPathInput, setAppPathInput] = useState(settings.antigravityAppPath);
   const [profilesDirInput, setProfilesDirInput] = useState(settings.profilesRootDir);
   const [extraArgsInput, setExtraArgsInput] = useState(settings.extraLaunchArgs);
@@ -126,6 +130,7 @@ export function SettingsView({
     await onUpdateSettings({
       agyPathOverride: agyInput.trim(),
       gflowPathOverride: gflowInput.trim(),
+      colabPathOverride: colabInput.trim(),
       antigravityAppPath: appPathInput.trim() || settings.antigravityAppPath,
       profilesRootDir: profilesDirInput.trim() || settings.profilesRootDir,
       extraLaunchArgs: extraArgsInput.trim(),
@@ -209,6 +214,26 @@ export function SettingsView({
               placeholder={s.gflowPathPlaceholder}
               value={gflowInput}
               onChange={(e) => setGflowInput(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="card setting-row">
+          <div className="setting-info">
+            <div className="setting-title">{s.colabPathTitle}</div>
+            <div className="setting-desc">
+              {s.colabPathResolved}
+              <span className="mono">{colabState.binaryPath ?? s.colabPathNotFound}</span>
+              {colabState.version ? ` (${colabState.version})` : ''}
+              {s.colabPathSuffix}
+            </div>
+          </div>
+          <div style={{ minWidth: '300px' }}>
+            <input
+              className="input mono"
+              placeholder={s.colabPathPlaceholder}
+              value={colabInput}
+              onChange={(e) => setColabInput(e.target.value)}
             />
           </div>
         </div>
@@ -467,6 +492,20 @@ export function SettingsView({
               void onUpdateSettings({ syncGflowOnAccountSwitch: checked })
             }
             label={settings.syncGflowOnAccountSwitch ? s.enabled : s.disabled}
+          />
+        </div>
+
+        <div className="card setting-row">
+          <div className="setting-info">
+            <div className="setting-title">{s.syncColabTitle}</div>
+            <div className="setting-desc">{s.syncColabDesc}</div>
+          </div>
+          <ToggleSwitch
+            checked={Boolean(settings.syncColabOnAccountSwitch)}
+            onChange={(checked) =>
+              void onUpdateSettings({ syncColabOnAccountSwitch: checked })
+            }
+            label={settings.syncColabOnAccountSwitch ? s.enabled : s.disabled}
           />
         </div>
 

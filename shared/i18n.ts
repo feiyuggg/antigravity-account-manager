@@ -69,6 +69,7 @@ const zhMessages = {
     tabDashboard: '账号',
     tabAgyCli: 'agy CLI',
     tabGflow: 'gflow',
+    tabColab: 'Colab',
     tabSettings: '设置',
     tabAudit: '日志',
     refreshing: '检测中',
@@ -178,6 +179,11 @@ const zhMessages = {
     gflowPathNotFound: '未安装或未找到',
     gflowPathSuffix: '。留空将自动探测。',
     gflowPathPlaceholder: '留空自动探测，或填写 gflow 绝对路径',
+    colabPathTitle: 'Colab CLI 路径（可选）',
+    colabPathResolved: '当前解析：',
+    colabPathNotFound: '未安装或未找到',
+    colabPathSuffix: '。留空将自动探测。',
+    colabPathPlaceholder: '留空自动探测，或填写 colab 绝对路径',
     appPathTitle: 'Antigravity 客户端安装路径',
     appPathDesc:
       '切换账号后将优雅退出该应用，并注入对应槽位的隔离环境变量重新启动（支持 macOS .app、Linux 二进制及 Windows .exe）。',
@@ -224,6 +230,9 @@ const zhMessages = {
     syncGflowTitle: '切换 Antigravity 账号时联动切换同名邮箱的 gflow Profile',
     syncGflowDesc:
       '开启后，每次切换 Antigravity 账号成功时，若 gflow 中存在相同 Google 邮箱的账号档案，将自动执行 gflow auth use 将其设为默认（仅调用官方 gflow CLI，绝不影响切号稳定性）。',
+    syncColabTitle: '切换 Antigravity 账号时联动切换同邮箱的 Colab 档案',
+    syncColabDesc:
+      '开启后，每次切换 Antigravity 账号成功时，若 Colab 多账号中存在相同 Google 邮箱且已存凭证的档案，将自动切换系统默认 colab 凭证。',
     shareGlobalTitle: '跨账号同步软件配置与全局 Skills / Plugins / Rules（推荐）',
     shareGlobalDescPrefix: '切号时自动同步上一账号的软件偏好、插件开关、界面与窗口状态（',
     shareGlobalDescMiddle: ' 及 ',
@@ -269,6 +278,7 @@ const zhMessages = {
     sourceAppLifecycle: '应用生命周期',
     sourceGflowCli: 'gflow CLI',
     sourceAgyCli: 'agy CLI',
+    sourceColabCli: 'Colab CLI',
   },
   workflow: {
     titleQuickAdd: '一键添加账号（ACP 认证）',
@@ -319,6 +329,8 @@ const zhMessages = {
     agyCliHookMissing: 'Shell Hook 未安装（点击前往安装）',
     switchGflow: (current?: string | null) =>
       current ? `切换 gflow (${current})` : '切换 gflow',
+    switchColab: (current?: string | null) =>
+      current ? `切换 Colab (${current})` : '切换 Colab',
     noAccounts: '暂无账号槽位，请先添加',
     addAccount: '添加账号（ACP 认证）',
     refreshing: '正在刷新状态...',
@@ -452,6 +464,29 @@ const zhMessages = {
         ? `gflow 档案「${name}」当前剩余 ${credits} 点`
         : `已完成 gflow 档案「${name}」点数查询`,
     gflowLoggedOut: (name: string) => `已登出 gflow 档案「${name}」`,
+    colabNotFound: '未检测到 colab CLI 可执行文件，请先安装 google-colab-cli 或在设置中指定路径。',
+    colabPythonNotFound: '未能定位 colab CLI 对应的 Python 解释器（用于系统 Keyring 凭证隔离）。',
+    colabSwitched: (name: string) => `已将 Colab 当前默认账号切换为「${name}」`,
+    colabLinkedSwitch: (name: string) => `（已联动切换 Colab 账号为「${name}」）`,
+    colabAdopted: (name: string) => `已纳管系统当前 Colab 登录为档案「${name}」`,
+    colabQueryRunning: (name: string) => `正在查询 Colab 档案「${name}」的身份、算力余额与运行中会话...`,
+    colabQueryDone: (name: string, balance: number | null, activeCount: number) =>
+      balance !== null
+        ? `Colab「${name}」余额 ${balance.toFixed(2)} 算力 · 运行中会话 ${activeCount} 个`
+        : `已完成 Colab「${name}」查询 · 运行中会话 ${activeCount} 个`,
+    colabQueryAllRunning: '正在并发查询全部 Colab 档案余额与运行中会话...',
+    colabQueryAllDone: (okCount: number, totalBalance: number | null, totalSessions: number) =>
+      totalBalance !== null
+        ? `已查询 ${okCount} 个 Colab 档案 · 合计 ${totalBalance.toFixed(2)} 算力 · 运行中会话 ${totalSessions} 个`
+        : `已完成 ${okCount} 个 Colab 档案查询 · 运行中会话 ${totalSessions} 个`,
+    colabLoginRunning: (name: string) =>
+      `正在为 Colab 档案「${name}」启动远程 OAuth2 授权，请在浏览器完成登录后粘贴授权码...`,
+    colabLoginSuccess: (name: string, email?: string) =>
+      email ? `Colab 档案「${name}」登录成功（${email}）` : `Colab 档案「${name}」登录成功`,
+    colabLoginCancelled: '已取消 Colab 登录',
+    colabNoLoginSession: '当前没有等待授权码的 Colab 登录会话',
+    colabSessionStopped: (target: string) => `已停止 Colab 会话「${target}」`,
+    colabDeleted: (name: string) => `已移除 Colab 档案「${name}」及其本地凭证`,
   },
   gflow: {
     title: 'gflow 多账号切换',
@@ -598,6 +633,74 @@ const zhMessages = {
     dismissNoticeBtn: '关闭提示',
     never: '从未',
   },
+  colab: {
+    bannerTitle: (name?: string | null) =>
+      name ? `默认档案：${name}` : '尚未设置默认档案',
+    bannerMissingCli: '未检测到 colab CLI（请先安装或配置路径）',
+    bannerCliVersion: (version?: string | null) => (version ? `colab ${version}` : 'colab 已就绪'),
+    bannerEmptyHint:
+      '系统 Keyring 多账号隔离已就绪。可点击「纳管当前账号」导入已登录凭证，或点击「添加账号」通过 Google OAuth2 新增独立档案。',
+    notInstalledTitle: '未检测到 Colab CLI',
+    notInstalledDesc:
+      '系统中未找到 colab 可执行文件。如已安装（如 uv tool install google-colab-cli），请在「设置」中配置路径后刷新。',
+    openSettingsBtn: '前往设置路径',
+    refreshBtn: '刷新',
+    adoptSystemBtn: '纳管当前账号',
+    adoptSystemTitle: '将系统 Keyring 中当前的 colab 登录凭证复制保存为受管档案',
+    queryAllBtn: '全部查询',
+    queryingAllBtn: '查询中...',
+    queryAllTitle: '只读查询全部档案的身份、算力单元余额与运行中会话（不会创建任何机器）',
+    addLoginBtn: '添加账号',
+    profileCountTitle: (count: number) => `Colab 账号档案 (${count})`,
+    profileCountSubtitle:
+      '凭证加密隔离于系统 Keyring，查询不同账号互不干扰；点击「设为默认」即时切换全局 colab CLI 身份。',
+    emptyProfilesHint: '暂无受管 Colab 档案，点击「纳管当前账号」或「添加账号」开始管理。',
+    activeChip: '当前',
+    verifiedChip: '已验证',
+    credSavedChip: '已存凭证',
+    reloginChip: '需重登',
+    missingCredChip: '未登录',
+    emailMissing: '查询或登录后自动识别邮箱',
+    balanceBadge: (bal: number) => `${bal.toFixed(2)} 算力`,
+    totalBalanceLabel: (total: number) => `已检合计 ${total.toFixed(2)} 算力`,
+    rateLabel: (rate: number) => `${rate.toFixed(2)}/hr`,
+    activeSessionsBadge: (count: number) => `${count} 台运行中`,
+    noActiveSessions: '无运行中机器',
+    lastQueriedLabel: '上次查询：',
+    neverQueried: '从未',
+    useBtn: '设为默认',
+    alreadyActiveBtn: '已是默认',
+    queryBtn: '查询',
+    queryingBtn: '查询中...',
+    queryTitle: '只读查询该档案的身份、算力余额与运行中机器（不消耗算力）',
+    reloginBtn: '重新登录',
+    openFolderBtn: '打开档案目录',
+    deleteBtn: '删除档案',
+    stopSessionBtn: '停止',
+    confirmStopSession: (profile: string, name: string, endpoint: string) =>
+      `确定停止 Colab 档案「${profile}」上的运行中机器「${name}」（${endpoint}）吗？停止后该机器上的未保存内存状态将丢失。`,
+    confirmDelete: (name: string) =>
+      `确定删除 Colab 档案「${name}」并移除其在系统 Keyring 中的凭证吗？（不会停止远端已开启的机器）`,
+    loginTitle: (name: string) => `Colab OAuth2 授权：${name}`,
+    loginHint: '请在目标 Google 账号对应的浏览器中打开下方链接并授权，然后将页面显示的授权码粘贴回此处。',
+    copyUrlBtn: '复制链接',
+    copiedUrlBtn: '已复制',
+    openBrowserBtn: '打开浏览器',
+    codePlaceholder: '粘贴 Google 页面显示的授权码',
+    submitCodeBtn: '提交授权码',
+    cancelBtn: '取消登录',
+    dismissNoticeBtn: '关闭提示',
+    modalTitle: '添加 Colab 账号档案',
+    modalEditTitle: (name: string) => `重新授权 Colab 档案：${name}`,
+    profileNameLabel: '档案名称',
+    profileNamePlaceholder: '例如：pro-main 或 lab-gpu（字母/数字/._-）',
+    profileNameHint: '仅支持字母、数字、点、下划线和连字符，不能含空格。',
+    profileNameInvalid: '档案名称仅支持字母、数字、点(.)、下划线(_)和连字符(-)，且需以字母或数字开头',
+    noteLabel: '备注（可选）',
+    notePlaceholder: '例如：Pro+ 主力卡 / 备用免费号',
+    startLoginBtn: '发起 OAuth2 登录',
+    cancelModalBtn: '取消',
+  },
 };
 
 export type AppMessages = typeof zhMessages;
@@ -645,6 +748,7 @@ const enMessages: AppMessages = {
     tabDashboard: 'Accounts',
     tabAgyCli: 'agy CLI',
     tabGflow: 'gflow',
+    tabColab: 'Colab',
     tabSettings: 'Settings',
     tabAudit: 'Audit',
     refreshing: 'Checking',
@@ -756,6 +860,11 @@ const enMessages: AppMessages = {
     gflowPathNotFound: 'Not installed or not found',
     gflowPathSuffix: '. Leave blank to auto-detect.',
     gflowPathPlaceholder: 'Auto-detect if blank, or enter full path to gflow',
+    colabPathTitle: 'Colab CLI Path (Optional)',
+    colabPathResolved: 'Resolved: ',
+    colabPathNotFound: 'Not installed or not found',
+    colabPathSuffix: '. Leave blank to auto-detect.',
+    colabPathPlaceholder: 'Auto-detect if blank, or enter full path to colab',
     appPathTitle: 'Antigravity Executable / App Path',
     appPathDesc:
       'Quit gracefully and relaunched with isolated env vars when switching (supports macOS .app, Linux binary, and Windows .exe).',
@@ -802,6 +911,9 @@ const enMessages: AppMessages = {
     syncGflowTitle: 'Sync Default gflow Profile When Switching Antigravity Account',
     syncGflowDesc:
       'When switching Antigravity accounts, automatically run `gflow auth use` for the gflow profile whose Google account email matches the target Antigravity slot.',
+    syncColabTitle: 'Sync Default Colab Profile When Switching Antigravity Account',
+    syncColabDesc:
+      'When switching Antigravity accounts, automatically activate the managed Colab profile whose Google account email matches the target Antigravity slot.',
     shareGlobalTitle: 'Sync App Config & Global Skills / Plugins / Rules (Recommended)',
     shareGlobalDescPrefix:
       'Automatically syncs the previous account’s software preferences, plugin toggles, UI & window state (',
@@ -850,6 +962,7 @@ const enMessages: AppMessages = {
     sourceAppLifecycle: 'App Lifecycle',
     sourceGflowCli: 'gflow CLI',
     sourceAgyCli: 'agy CLI',
+    sourceColabCli: 'Colab CLI',
   },
   workflow: {
     titleQuickAdd: 'Add Account (ACP Auth)',
@@ -900,6 +1013,8 @@ const enMessages: AppMessages = {
     agyCliHookMissing: 'Shell Hook Not Installed (Open Panel)',
     switchGflow: (current?: string | null) =>
       current ? `Switch gflow (${current})` : 'Switch gflow',
+    switchColab: (current?: string | null) =>
+      current ? `Switch Colab (${current})` : 'Switch Colab',
     noAccounts: 'No slots yet — add one first',
     addAccount: 'Add Account (ACP Auth)',
     refreshing: 'Refreshing...',
@@ -1033,6 +1148,32 @@ const enMessages: AppMessages = {
         ? `gflow profile "${name}" has ${credits} credits remaining`
         : `Completed credit check for gflow profile "${name}"`,
     gflowLoggedOut: (name: string) => `Signed out gflow profile "${name}"`,
+    colabNotFound:
+      'colab CLI binary not found. Install google-colab-cli or set its path in Settings.',
+    colabPythonNotFound:
+      'Could not locate the Python interpreter backing colab CLI (needed for OS Keyring isolation).',
+    colabSwitched: (name: string) => `Switched active Colab profile to "${name}"`,
+    colabLinkedSwitch: (name: string) => ` (also switched Colab profile to "${name}")`,
+    colabAdopted: (name: string) => `Adopted current system Colab login as profile "${name}"`,
+    colabQueryRunning: (name: string) =>
+      `Querying identity, compute-unit balance, and active sessions for Colab profile "${name}"...`,
+    colabQueryDone: (name: string, balance: number | null, activeCount: number) =>
+      balance !== null
+        ? `Colab "${name}": ${balance.toFixed(2)} CU · ${activeCount} active session(s)`
+        : `Queried Colab "${name}" · ${activeCount} active session(s)`,
+    colabQueryAllRunning: 'Querying balances and active sessions for all Colab profiles...',
+    colabQueryAllDone: (okCount: number, totalBalance: number | null, totalSessions: number) =>
+      totalBalance !== null
+        ? `Queried ${okCount} Colab profile(s) · total ${totalBalance.toFixed(2)} CU · ${totalSessions} active session(s)`
+        : `Queried ${okCount} Colab profile(s) · ${totalSessions} active session(s)`,
+    colabLoginRunning: (name: string) =>
+      `Starting remote OAuth2 sign-in for Colab profile "${name}". Open the URL in your browser and paste the authorization code...`,
+    colabLoginSuccess: (name: string, email?: string) =>
+      email ? `Signed in Colab profile "${name}" (${email})` : `Signed in Colab profile "${name}"`,
+    colabLoginCancelled: 'Cancelled Colab sign-in',
+    colabNoLoginSession: 'No active Colab login session awaiting an authorization code',
+    colabSessionStopped: (target: string) => `Stopped Colab session "${target}"`,
+    colabDeleted: (name: string) => `Deleted Colab profile "${name}" and removed its keyring entry`,
   },
   gflow: {
     title: 'gflow Profile Switcher',
@@ -1179,6 +1320,78 @@ const enMessages: AppMessages = {
     toggleOutputHide: 'Hide Output',
     dismissNoticeBtn: 'Dismiss',
     never: 'Never',
+  },
+  colab: {
+    bannerTitle: (name?: string | null) =>
+      name ? `Active Profile: ${name}` : 'No Active Profile',
+    bannerMissingCli: 'colab CLI not found (install or configure path in Settings)',
+    bannerCliVersion: (version?: string | null) => (version ? `colab ${version}` : 'colab Ready'),
+    bannerEmptyHint:
+      'OS Keyring multi-account isolation is ready. Click "Adopt Current" to import your existing login, or "Add Profile" to sign in via OAuth2.',
+    notInstalledTitle: 'Colab CLI Not Found',
+    notInstalledDesc:
+      'Could not find the `colab` executable on PATH or standard install directories. Install `google-colab-cli` or configure its path in Settings.',
+    openSettingsBtn: 'Open Settings',
+    refreshBtn: 'Refresh',
+    adoptSystemBtn: 'Adopt Current',
+    adoptSystemTitle: 'Copy the current global colab OS Keyring credential into a managed profile',
+    queryAllBtn: 'Query All',
+    queryingAllBtn: 'Querying...',
+    queryAllTitle:
+      'Read-only query of identity, compute-unit balance, and active sessions for all profiles (never allocates VMs)',
+    addLoginBtn: 'Add Profile',
+    profileCountTitle: (count: number) => `Colab Profiles (${count})`,
+    profileCountSubtitle:
+      'Credentials stay encrypted in OS Keyring with isolated --config state per profile. "Set Active" switches the global colab CLI identity.',
+    emptyProfilesHint:
+      'No managed Colab profiles yet. Click "Adopt Current" or "Add Profile" to get started.',
+    activeChip: 'Active',
+    verifiedChip: 'Verified',
+    credSavedChip: 'Saved',
+    reloginChip: 'Re-login',
+    missingCredChip: 'Signed Out',
+    emailMissing: 'Email detected after query or sign-in',
+    balanceBadge: (bal: number) => `${bal.toFixed(2)} CU`,
+    totalBalanceLabel: (total: number) => `Total checked: ${total.toFixed(2)} CU`,
+    rateLabel: (rate: number) => `${rate.toFixed(2)}/hr`,
+    activeSessionsBadge: (count: number) => `${count} active`,
+    noActiveSessions: 'No active VMs',
+    lastQueriedLabel: 'Last queried: ',
+    neverQueried: 'Never',
+    useBtn: 'Set Active',
+    alreadyActiveBtn: 'Active',
+    queryBtn: 'Query',
+    queryingBtn: 'Querying...',
+    queryTitle: 'Read-only query of identity, compute units, and running VMs (spends nothing)',
+    reloginBtn: 'Re-login',
+    openFolderBtn: 'Open Profile Dir',
+    deleteBtn: 'Delete Profile',
+    stopSessionBtn: 'Stop',
+    confirmStopSession: (profile: string, name: string, endpoint: string) =>
+      `Stop running Colab session "${name}" (${endpoint}) on profile "${profile}"? Unsaved VM memory state will be lost.`,
+    confirmDelete: (name: string) =>
+      `Delete Colab profile "${name}" and remove its OS Keyring credential? (Remote VMs will NOT be stopped.)`,
+    loginTitle: (name: string) => `Colab OAuth2 Sign-In: ${name}`,
+    loginHint:
+      'Open the URL below in the matching Google account browser profile, approve access, then paste the returned authorization code here.',
+    copyUrlBtn: 'Copy URL',
+    copiedUrlBtn: 'Copied',
+    openBrowserBtn: 'Open Browser',
+    codePlaceholder: 'Paste the authorization code shown by Google',
+    submitCodeBtn: 'Submit Code',
+    cancelBtn: 'Cancel Login',
+    dismissNoticeBtn: 'Dismiss',
+    modalTitle: 'Add Colab Profile',
+    modalEditTitle: (name: string) => `Re-login Colab Profile: ${name}`,
+    profileNameLabel: 'Profile Name',
+    profileNamePlaceholder: 'e.g. pro-main or lab-gpu (letters/digits/._-)',
+    profileNameHint: 'Alphanumeric, dot, underscore, and hyphen only (no spaces).',
+    profileNameInvalid:
+      'Profile name must start with a letter or digit and contain only letters, digits, ., _, or -',
+    noteLabel: 'Notes (Optional)',
+    notePlaceholder: 'e.g. Pro+ main GPU account / backup free tier',
+    startLoginBtn: 'Start OAuth2 Sign-In',
+    cancelModalBtn: 'Cancel',
   },
 };
 

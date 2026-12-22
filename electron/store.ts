@@ -2,7 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getMessages } from '../shared/i18n';
-import type { AccountProfile, AccountSaveInput, AppSettings, ResolvedLanguage } from '../shared/types';
+import type {
+  AccountProfile,
+  AccountSaveInput,
+  AppSettings,
+  ColabProfile,
+  ResolvedLanguage,
+} from '../shared/types';
 import { DEFAULT_ANTIGRAVITY_APP_PATH } from './antigravityApp';
 import { getDefaultProfilesRootDir } from './envIsolation';
 
@@ -12,6 +18,8 @@ export interface StoreData {
   activeCliAccountId: string | null;
   accounts: AccountProfile[];
   settings: AppSettings;
+  colabProfiles?: ColabProfile[];
+  activeColabProfile?: string | null;
   migrations?: {
     defaultTerminalLogin?: boolean;
   };
@@ -55,6 +63,7 @@ export function createDefaultSettings(): AppSettings {
   return {
     agyPathOverride: '',
     gflowPathOverride: '',
+    colabPathOverride: '',
     antigravityAppPath: DEFAULT_ANTIGRAVITY_APP_PATH,
     profilesRootDir: getDefaultProfilesRootDir(),
     defaultAuthMode: 'terminal-login',
@@ -67,6 +76,7 @@ export function createDefaultSettings(): AppSettings {
     autoRestoreActiveAccount: true,
     syncGflowOnAccountSwitch: false,
     syncCliOnAccountSwitch: false,
+    syncColabOnAccountSwitch: false,
     showTrayAccount: false,
     theme: 'system',
     language: 'auto',
@@ -80,6 +90,8 @@ function createDefaultStore(): StoreData {
     activeCliAccountId: null,
     accounts: [],
     settings: createDefaultSettings(),
+    colabProfiles: [],
+    activeColabProfile: null,
     migrations: {
       defaultTerminalLogin: true,
     },
@@ -159,6 +171,9 @@ export class ProfileStore {
             typeof parsed.activeCliAccountId === 'string' ? parsed.activeCliAccountId : null,
           accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
           settings: mergedSettings,
+          colabProfiles: Array.isArray(parsed.colabProfiles) ? parsed.colabProfiles : [],
+          activeColabProfile:
+            typeof parsed.activeColabProfile === 'string' ? parsed.activeColabProfile : null,
           migrations,
         },
         needsPersist,
@@ -183,6 +198,8 @@ export class ProfileStore {
       activeCliAccountId: this.data.activeCliAccountId,
       accounts: this.data.accounts.map((a) => ({ ...a })),
       settings: { ...this.data.settings },
+      colabProfiles: (this.data.colabProfiles ?? []).map((p) => ({ ...p })),
+      activeColabProfile: this.data.activeColabProfile ?? null,
       ...(this.data.migrations ? { migrations: { ...this.data.migrations } } : {}),
     };
   }
@@ -342,5 +359,97 @@ export class ProfileStore {
     };
     this.persist();
     return { ...this.data.settings };
+  }
+
+  listColabProfiles(): ColabProfile[] {
+    return (this.data.colabProfiles ?? []).map((p) => ({ ...p }));
+  }
+
+  getColabProfile(name: string): ColabProfile | undefined {
+    return (this.data.colabProfiles ?? []).find((p) => p.name === name);
+  }
+
+  getActiveColabProfile(): string | null {
+    return this.data.activeColabProfile ?? null;
+  }
+
+  upsertColabProfile(input: {
+    name: string;
+    email?: string;
+    note?: string;
+    color?: string;
+    profileDir?: string;
+  }): ColabProfile {
+    const name = input.name.trim();
+    if (!name) {
+      throw new Error('Colab profile name cannot be empty');
+    }
+    const list = this.data.colabProfiles ?? [];
+    const idx = list.findIndex((p) => p.name === name);
+    if (idx !== -1) {
+      const existing = list[idx];
+      const updated: ColabProfile = {
+        ...existing,
+        email: input.email !== undefined ? input.email.trim() || undefined : existing.email,
+        note: input.note !== undefined ? input.note.trim() || undefined : existing.note,
+        color: input.color || existing.color,
+        profileDir: input.profileDir || existing.profileDir,
+      };
+      list[idx] = updated;
+      this.data.colabProfiles = list;
+      this.persist();
+      return { ...updated };
+    }
+    const created: ColabProfile = {
+      name,
+      email: input.email?.trim() || undefined,
+      note: input.note?.trim() || undefined,
+      color: input.color || ACCOUNT_COLOR_PALETTE[list.length % ACCOUNT_COLOR_PALETTE.length],
+      createdAt: new Date().toISOString(),
+      profileDir: input.profileDir,
+    };
+    this.data.colabProfiles = [...list, created];
+    this.persist();
+    return { ...created };
+  }
+
+  setActiveColabProfile(name: string | null): void {
+    const list = this.data.colabProfiles ?? [];
+    if (name !== null && !list.some((p) => p.name === name)) {
+      throw new Error(`Colab profile "${name}" not found`);
+    }
+    this.data.activeColabProfile = name;
+    if (name !== null) {
+      const idx = list.findIndex((p) => p.name === name);
+      if (idx !== -1) {
+        list[idx] = {
+          ...list[idx],
+          lastSwitchedAt: new Date().toISOString(),
+        };
+        this.data.colabProfiles = list;
+      }
+    }
+    this.persist();
+  }
+
+  markColabQueried(name: string, email?: string): void {
+    const list = this.data.colabProfiles ?? [];
+    const idx = list.findIndex((p) => p.name === name);
+    if (idx === -1) return;
+    list[idx] = {
+      ...list[idx],
+      ...(email && email.trim() ? { email: email.trim() } : {}),
+      lastQueriedAt: new Date().toISOString(),
+    };
+    this.data.colabProfiles = list;
+    this.persist();
+  }
+
+  deleteColabProfile(name: string): void {
+    this.data.colabProfiles = (this.data.colabProfiles ?? []).filter((p) => p.name !== name);
+    if (this.data.activeColabProfile === name) {
+      this.data.activeColabProfile = null;
+    }
+    this.persist();
   }
 }

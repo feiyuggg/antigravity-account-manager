@@ -52,6 +52,7 @@ function buildDemoSnapshot(overrides = {}) {
   const settings = {
     agyPathOverride: '',
     gflowPathOverride: '',
+    colabPathOverride: '',
     antigravityAppPath: '/Applications/Antigravity.app',
     profilesRootDir: '/Users/developer/.antigravity-accounts/profiles',
     defaultAuthMode: 'terminal-login',
@@ -77,6 +78,7 @@ function buildDemoSnapshot(overrides = {}) {
     autoRestoreActiveAccount: true,
     syncGflowOnAccountSwitch: true,
     syncCliOnAccountSwitch: true,
+    syncColabOnAccountSwitch: false,
     showTrayAccount: false,
     theme: 'dark',
     language: 'zh-CN',
@@ -253,7 +255,7 @@ function buildDemoSnapshot(overrides = {}) {
     },
     updateState: {
       phase: 'idle',
-      currentVersion: '1.4.0',
+      currentVersion: '1.5.0',
       releaseUrl: 'https://github.com/feiyuggg/antigravity-account-manager/releases',
       message: '',
     },
@@ -394,6 +396,76 @@ function buildDemoSnapshot(overrides = {}) {
       activeOp: 'idle',
       checkedAt: '2026-11-27T04:08:33.500Z',
     },
+    colabState: {
+      installed: true,
+      binaryPath: '/Users/developer/.local/bin/colab',
+      pythonPath: '/Users/developer/.local/share/uv/tools/google-colab-cli/bin/python3',
+      version: '0.8.1',
+      profiles: [
+        {
+          name: 'gpu-pro',
+          email: 'ml-lab@gmail.com',
+          note: 'Pro+ 主力算力号',
+          color: '#f59e0b',
+          createdAt: '2026-11-25T08:00:00.000Z',
+          lastQueriedAt: '2026-11-27T04:07:10.000Z',
+          profileDir: '/Users/developer/.config/colab-cli/profiles/gpu-pro',
+        },
+        {
+          name: 'sandbox',
+          email: 'sandbox-dev@gmail.com',
+          note: '轻量实验备用号',
+          color: '#3b82f6',
+          createdAt: '2026-11-26T10:00:00.000Z',
+          lastQueriedAt: '2026-11-27T04:07:12.000Z',
+          profileDir: '/Users/developer/.config/colab-cli/profiles/sandbox',
+        },
+      ],
+      activeProfile: 'gpu-pro',
+      systemHasCredential: true,
+      systemEmail: 'ml-lab@gmail.com',
+      credentialFlags: {
+        'gpu-pro': true,
+        sandbox: true,
+      },
+      queries: {
+        'gpu-pro': {
+          authenticated: true,
+          hasCredential: true,
+          email: 'ml-lab@gmail.com',
+          authProvider: 'oauth2',
+          expiresIn: '54m',
+          balance: 128.5,
+          usageRateHourly: 2.15,
+          activeAssignments: 1,
+          sessions: [
+            {
+              name: 'render-job-1',
+              endpoint: 'm-s-demo-l4',
+              hardware: 'L4',
+              shape: 'Standard',
+              variant: 'GPU',
+            },
+          ],
+          checkedAt: '2026-11-27T04:07:10.000Z',
+        },
+        sandbox: {
+          authenticated: true,
+          hasCredential: true,
+          email: 'sandbox-dev@gmail.com',
+          authProvider: 'oauth2',
+          expiresIn: '48m',
+          balance: 24.0,
+          usageRateHourly: 0,
+          activeAssignments: 0,
+          sessions: [],
+          checkedAt: '2026-11-27T04:07:12.000Z',
+        },
+      },
+      busy: false,
+      activeOp: 'idle',
+      checkedAt: '2026-11-27T04:07:12.000Z',
+    },
     isRefreshing: false,
     resolvedLanguage: 'zh-CN',
     systemLocale: 'zh-CN',
@@ -471,6 +543,18 @@ app.whenReady().then(async () => {
     'agyCli:getLaunchCommand',
     () => `HOME='${profileHome2}' CFFIXED_USER_HOME='${profileHome2}' '/Users/developer/.local/bin/agy'`,
   );
+  ipcMain.handle('colab:refresh', () => currentState);
+  ipcMain.handle('colab:adoptSystem', () => currentState);
+  ipcMain.handle('colab:use', () => currentState);
+  ipcMain.handle('colab:query', () => currentState);
+  ipcMain.handle('colab:queryAll', () => currentState);
+  ipcMain.handle('colab:loginStart', () => undefined);
+  ipcMain.handle('colab:submitCode', () => undefined);
+  ipcMain.handle('colab:cancelOp', () => undefined);
+  ipcMain.handle('colab:stopSession', () => currentState);
+  ipcMain.handle('colab:delete', () => currentState);
+  ipcMain.handle('colab:openProfileFolder', () => undefined);
+  ipcMain.handle('colab:clearFeedback', () => currentState);
 
   const win = new BrowserWindow({
     width: 1160,
@@ -537,17 +621,24 @@ app.whenReady().then(async () => {
   })()`);
   await captureFrame(win, 'gflow.png');
 
-  // 4. Switch to Settings tab
+  // 4. Switch to Colab tab
   await win.webContents.executeJavaScript(`(() => {
     const tabs = document.querySelectorAll('[role="tablist"] button');
     if (tabs[3]) tabs[3].click();
   })()`);
-  await captureFrame(win, 'settings.png');
+  await captureFrame(win, 'colab.png');
 
-  // 5. Switch to Audit Log tab
+  // 5. Switch to Settings tab
   await win.webContents.executeJavaScript(`(() => {
     const tabs = document.querySelectorAll('[role="tablist"] button');
     if (tabs[4]) tabs[4].click();
+  })()`);
+  await captureFrame(win, 'settings.png');
+
+  // 6. Switch to Audit Log tab
+  await win.webContents.executeJavaScript(`(() => {
+    const tabs = document.querySelectorAll('[role="tablist"] button');
+    if (tabs[5]) tabs[5].click();
   })()`);
   await captureFrame(win, 'audit-log.png');
 

@@ -1,6 +1,7 @@
 import {
   ArrowUpCircle,
   Clapperboard,
+  Cpu,
   Loader2,
   RefreshCw,
   ScrollText,
@@ -18,7 +19,7 @@ import type {
   UpdateState,
 } from '../../shared/types';
 
-export type ActiveTab = 'dashboard' | 'agy-cli' | 'gflow' | 'settings' | 'audit';
+export type ActiveTab = 'dashboard' | 'agy-cli' | 'gflow' | 'colab' | 'settings' | 'audit';
 
 interface HeaderProps {
   lang: ResolvedLanguage;
@@ -120,6 +121,14 @@ export function Header({
           >
             <Clapperboard size={14} />
             {h.tabGflow}
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'colab' ? 'active' : ''}
+            onClick={() => onTabChange('colab')}
+          >
+            <Cpu size={14} />
+            {h.tabColab}
           </button>
           <button
             type="button"

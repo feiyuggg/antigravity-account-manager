@@ -14,6 +14,7 @@ import { AccountFormModal } from './components/AccountFormModal';
 import { ActiveBanner } from './components/ActiveBanner';
 import { AgyCliView } from './components/AgyCliView';
 import { AuditLogView } from './components/AuditLogView';
+import { ColabView } from './components/ColabView';
 import { GflowView } from './components/GflowView';
 import { ActiveTab, Header } from './components/Header';
 import { SettingsView } from './components/SettingsView';
@@ -440,6 +441,32 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'colab' && (
+          <ColabView
+            lang={lang}
+            colabState={state.colabState}
+            onRefresh={() => void window.accountManager.colabRefresh().then(setState)}
+            onAdoptSystem={() => void window.accountManager.colabAdoptSystem().then(setState)}
+            onUse={(name) => void window.accountManager.colabUse(name).then(setState)}
+            onQuery={(name) => void window.accountManager.colabQuery(name).then(setState)}
+            onQueryAll={() => void window.accountManager.colabQueryAll().then(setState)}
+            onLoginStart={(input) => window.accountManager.colabLoginStart(input)}
+            onSubmitCode={(code) => window.accountManager.colabSubmitCode(code)}
+            onCancelOp={() => void window.accountManager.colabCancelOp()}
+            onStopSession={(profileName, endpointOrName) =>
+              void window.accountManager.colabStopSession(profileName, endpointOrName).then(setState)
+            }
+            onDelete={(name) => void window.accountManager.colabDelete(name).then(setState)}
+            onOpenFolder={(name) => void window.accountManager.colabOpenProfileFolder(name)}
+            onClearFeedback={() =>
+              void window.accountManager.colabClearFeedback().then(setState)
+            }
+            onCopyText={(text) => window.accountManager.copyText(text)}
+            onOpenExternalUrl={(url) => void window.accountManager.openExternalUrl(url)}
+            onOpenSettings={() => setActiveTab('settings')}
+          />
+        )}
+
         {activeTab === 'settings' && (
           <SettingsView
             lang={lang}
@@ -447,6 +474,7 @@ export default function App() {
             settings={state.settings}
             runtimeInfo={state.runtimeInfo}
             gflowState={state.gflowState}
+            colabState={state.colabState}
             updateState={state.updateState}
             onUpdateSettings={handleUpdateSettings}
             onRunPostRestartHooks={async () => {

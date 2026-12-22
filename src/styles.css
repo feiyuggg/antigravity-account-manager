@@ -672,6 +672,60 @@ textarea {
   word-break: break-word;
 }
 
+.hero-card-colab {
+  background:
+    linear-gradient(125deg, rgba(245, 158, 11, 0.11) 0%, rgba(234, 88, 12, 0.05) 45%, transparent 72%),
+    var(--bg-card);
+}
+
+.colab-sessions-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.colab-session-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.colab-session-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.colab-session-name {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.colab-login-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+.colab-login-url-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .hero-top {
   display: flex;
   align-items: center;

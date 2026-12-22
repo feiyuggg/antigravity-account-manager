@@ -51,6 +51,18 @@ export interface AccountManagerApi {
   agyCliUninstallHook: () => Promise<AppStateSnapshot>;
   agyCliClearFeedback: () => Promise<AppStateSnapshot>;
   agyCliGetLaunchCommand: (accountId: string) => Promise<string>;
+  colabRefresh: () => Promise<AppStateSnapshot>;
+  colabAdoptSystem: (profileName?: string) => Promise<AppStateSnapshot>;
+  colabUse: (profileName: string) => Promise<AppStateSnapshot>;
+  colabQuery: (profileName: string) => Promise<AppStateSnapshot>;
+  colabQueryAll: () => Promise<AppStateSnapshot>;
+  colabLoginStart: (input: { profile: string; note?: string }) => Promise<void>;
+  colabSubmitCode: (code: string) => Promise<void>;
+  colabCancelOp: () => Promise<void>;
+  colabStopSession: (profileName: string, endpointOrName: string) => Promise<AppStateSnapshot>;
+  colabDelete: (profileName: string) => Promise<AppStateSnapshot>;
+  colabOpenProfileFolder: (profileName: string) => Promise<void>;
+  colabClearFeedback: () => Promise<AppStateSnapshot>;
   onStateChanged: (callback: (snapshot: AppStateSnapshot) => void) => () => void;
 }
 
@@ -96,6 +108,19 @@ const api: AccountManagerApi = {
   agyCliUninstallHook: () => ipcRenderer.invoke('agyCli:uninstallHook'),
   agyCliClearFeedback: () => ipcRenderer.invoke('agyCli:clearFeedback'),
   agyCliGetLaunchCommand: (accountId) => ipcRenderer.invoke('agyCli:getLaunchCommand', accountId),
+  colabRefresh: () => ipcRenderer.invoke('colab:refresh'),
+  colabAdoptSystem: (profileName) => ipcRenderer.invoke('colab:adoptSystem', profileName),
+  colabUse: (profileName) => ipcRenderer.invoke('colab:use', profileName),
+  colabQuery: (profileName) => ipcRenderer.invoke('colab:query', profileName),
+  colabQueryAll: () => ipcRenderer.invoke('colab:queryAll'),
+  colabLoginStart: (input) => ipcRenderer.invoke('colab:loginStart', input),
+  colabSubmitCode: (code) => ipcRenderer.invoke('colab:submitCode', code),
+  colabCancelOp: () => ipcRenderer.invoke('colab:cancelOp'),
+  colabStopSession: (profileName, endpointOrName) =>
+    ipcRenderer.invoke('colab:stopSession', profileName, endpointOrName),
+  colabDelete: (profileName) => ipcRenderer.invoke('colab:delete', profileName),
+  colabOpenProfileFolder: (profileName) => ipcRenderer.invoke('colab:openProfileFolder', profileName),
+  colabClearFeedback: () => ipcRenderer.invoke('colab:clearFeedback'),
   onStateChanged: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, snapshot: AppStateSnapshot) => {
       callback(snapshot);
